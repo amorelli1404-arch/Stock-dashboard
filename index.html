@@ -767,6 +767,42 @@
     .fx-strip { grid-template-columns: repeat(2, minmax(0,1fr)); }
     .fx-news-list { margin-left: 0; }
   }
+
+  /* ---- Split view: footprint (left) | candles (right) ---- */
+  .fx-panes { display: flex; position: relative; }
+  .fx-panes .fx-canvas-wrap { flex: 1 1 0; min-width: 0; }
+  .fx-pane-fp { position: relative; flex: 0 0 calc(var(--fp-pct, 50%) - 4px); min-width: 0; }
+  .fx-pane-fp[hidden], .fx-divider[hidden] { display: none; }
+  .fx-panes.split { height: 780px; }
+  .fx-panes.split .fx-canvas-wrap, .fx-panes.split .fx-pane-fp { height: 100%; }
+  .fx-panes.split #fxChart { height: 100%; }
+  #fxFp { display: block; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
+  #fxFp.grabbing { cursor: grabbing; }
+  #fxFp:focus-visible, .fx-divider:focus-visible { outline: 2px solid var(--fx-accent); outline-offset: -2px; }
+  .fx-divider { flex: 0 0 8px; position: relative; cursor: col-resize; touch-action: none; background: var(--fx-bg); border-left: 1px solid var(--fx-line); border-right: 1px solid var(--fx-line); transition: background 0.15s; }
+  .fx-divider::after { content: ""; position: absolute; left: 2px; right: 2px; top: 50%; height: 36px; transform: translateY(-50%); background: repeating-linear-gradient(to bottom, var(--fx-faint) 0 2px, transparent 2px 5px); }
+  .fx-divider:hover, .fx-divider.dragging { background: rgba(56,189,248,0.14); }
+  .fx-tools .fx-fp-group { display: contents; }
+  .fx-tools.no-fp .fx-fp-group { display: none; }
+  .fx-tog.plain { padding-left: 9px; }
+  .fx-tog.plain i { display: none; }
+
+  /* split mode: chart spans the main column, rail moves under it, risk stays beside */
+  .fx-grid.split { grid-template-columns: minmax(0,1fr) 320px; }
+  .fx-grid.split.risk-collapsed { grid-template-columns: minmax(0,1fr) 44px; }
+  .fx-grid.split .fx-chart-col { grid-column: 1; grid-row: 1; }
+  .fx-grid.split .fx-risk-col { grid-column: 2; grid-row: 1 / span 2; }
+  .fx-grid.split .fx-rail-col { grid-column: 1; grid-row: 2; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); align-items: start; }
+  @media (max-width: 1400px) {
+    .fx-grid.split, .fx-grid.split.risk-collapsed { grid-template-columns: minmax(0,1fr); }
+    .fx-grid.split .fx-chart-col, .fx-grid.split .fx-rail-col, .fx-grid.split .fx-risk-col { grid-column: 1; grid-row: auto; }
+  }
+  @media (max-width: 960px) {
+    .fx-panes.split { flex-direction: column; height: auto; }
+    .fx-panes.split .fx-pane-fp { flex: none; height: 660px; }
+    .fx-panes.split .fx-canvas-wrap { flex: none; height: 480px; }
+    .fx-panes.split .fx-divider { display: none; }
+  }
 </style>
 
 <div class="glow glow-a" aria-hidden="true"></div>
@@ -935,7 +971,7 @@
 
         <div class="fx-grid" id="fxGrid">
           <!-- LEFT RAIL -->
-          <div class="fx-col">
+          <div class="fx-col fx-rail-col">
             <div class="fx-panel">
               <div class="fx-ph"><span class="fx-pt">NQ / ES Ratio</span><span class="fx-sub mono" id="fxRatioChg">—</span></div>
               <div class="fx-pb">
@@ -985,6 +1021,7 @@
                 </div>
                 <div class="fx-quote"><span class="px" id="fxLast">—</span><span class="ch" id="fxChg">—</span></div>
                 <span class="sp"></span>
+                <button type="button" class="fx-tog on" id="fxSplitBtn" aria-pressed="true" style="--c:#38bdf8" title="Toggle the footprint + candlestick split view"><i></i>Split · Footprint</button>
                 <div class="fx-seg" id="fxTf" role="group" aria-label="Bar timeframe">
                   <button type="button" data-tf="1">1m</button>
                   <button type="button" data-tf="5" class="on">5m</button>
@@ -1000,6 +1037,7 @@
                 <button type="button" class="fx-tog on" data-ovl="vpRth" style="--c:#38bdf8"><i></i>VP RTH</button>
                 <button type="button" class="fx-tog" data-ovl="vpEth" style="--c:#a78bfa"><i></i>VP ETH</button>
                 <button type="button" class="fx-tog on" data-ovl="ib" style="--c:#2dd4bf"><i></i>IB 1.5×/2×</button>
+                <button type="button" class="fx-tog on" data-ovl="va" style="--c:#7dd3fc" title="Shade the RTH and overnight value areas as balance zones"><i></i>VA zones</button>
                 <span class="lbl" style="margin-left:6px;">LEVELS</span>
                 <button type="button" class="fx-tog on" data-ovl="pd" style="--c:#cbd5e1"><i></i>PDH/PDL/PDC</button>
                 <button type="button" class="fx-tog on" data-ovl="on" style="--c:#c4b5fd"><i></i>ONH/ONL</button>
@@ -1013,9 +1051,33 @@
                 </div>
                 <button type="button" class="fx-tog on" data-ovl="div" style="--c:#f59e0b"><i></i>CVD Div</button>
               </div>
-              <div class="fx-canvas-wrap">
-                <canvas id="fxChart" aria-label="Price candles with volume profile and session levels; cumulative volume delta pane below"></canvas>
-                <div class="fx-tip" id="fxTip"></div>
+              <div class="fx-ovl fx-tools" id="fxTools">
+                <span class="lbl">DRAW</span>
+                <div class="fx-seg" id="fxTool" role="group" aria-label="Price chart drawing tool">
+                  <button type="button" data-tool="cursor" class="on" title="Crosshair. Click the price chart to scroll the footprint to that bar">⌖ Cursor</button>
+                  <button type="button" data-tool="hline" title="Click to place a support/resistance line. Click an existing line to remove it">― S/R</button>
+                  <button type="button" data-tool="long" title="Long position box: entry at click; stop and R:R come from the risk panel. Drag the edges to adjust">▲ Long</button>
+                  <button type="button" data-tool="short" title="Short position box: entry at click; stop and R:R come from the risk panel. Drag the edges to adjust">▼ Short</button>
+                </div>
+                <button type="button" class="fx-tog plain" id="fxClearDraw" title="Remove S/R lines and the position box">✕ Clear</button>
+                <span class="fx-fp-group">
+                  <span class="lbl" style="margin-left:6px;">FOOTPRINT</span>
+                  <button type="button" class="fx-tog on" id="fxFpVwap" aria-pressed="true" style="--c:#e879f9"><i></i>VWAP ±1σ/2σ</button>
+                  <button type="button" class="fx-tog on" id="fxFpImb" aria-pressed="true" style="--c:#4ade80"><i></i>Imbalances 300%</button>
+                  <button type="button" class="fx-tog plain" id="fxFpLive" title="Snap the footprint back to the live bar at default zoom">⟲ Live</button>
+                  <span class="fx-sub">wheel = zoom · drag = scroll</span>
+                </span>
+              </div>
+              <div class="fx-panes split" id="fxPanes">
+                <div class="fx-pane-fp" id="fxFpPane">
+                  <canvas id="fxFp" tabindex="0" aria-label="Footprint chart: bid by ask volume per price row with VWAP bands, open interest candles, delta histogram and per-bar statistics. Arrow keys scroll, plus and minus zoom, End returns to live."></canvas>
+                  <div class="fx-tip" id="fxFpTip"></div>
+                </div>
+                <div class="fx-divider" id="fxDivider" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize footprint and price panes" aria-valuemin="20" aria-valuemax="80" aria-valuenow="50"></div>
+                <div class="fx-canvas-wrap">
+                  <canvas id="fxChart" aria-label="Price candles with volume profile and session levels; cumulative volume delta pane below"></canvas>
+                  <div class="fx-tip" id="fxTip"></div>
+                </div>
               </div>
             </div>
           </div>
@@ -3015,16 +3077,48 @@
     return v;
   }
 
-  function newBar(t, p) { return { t: t, o: p, h: p, l: p, c: p, v: 0, d: 0 }; }
+  /* ---------- Mock order-flow generator ----------
+     Every 1-minute bar carries the order-flow fields the Footprint pane renders:
+       fp          { tickIndex: [bidVol, askVol] } traded volume per price tick, split by aggressor side
+       buy / sell  aggressive buy (lifting the ask) and sell (hitting the bid) volume
+       d           net delta (buy − sell); dMax / dMin = intra-bar running-delta extremes from the bar open
+       pv / p2v    Σ price·vol and Σ price²·vol, used for VWAP and its σ bands
+       oiO/oiH/oiL/oiC  open-interest path through the bar
+     A live adapter only has to emit minute bars of this shape (see FP_SOURCE below). */
+  function newBar(t, p, oi) {
+    return { t: t, o: p, h: p, l: p, c: p, v: 0, d: 0, fp: {}, buy: 0, sell: 0, dMax: 0, dMin: 0, pv: 0, p2v: 0,
+             oiO: oi, oiH: oi, oiL: oi, oiC: oi };
+  }
   function ensureBar(minute) {
     var e = S.bars.ES, last = e[e.length - 1];
     if (last && last.t === minute) return;
-    e.push(newBar(minute, S.es));
-    S.bars.NQ.push(newBar(minute, S.nq));
+    e.push(newBar(minute, S.es, S.oi.ES));
+    S.bars.NQ.push(newBar(minute, S.nq, S.oi.NQ));
     S.mHist.push({ t: minute, tnx: S.tnx, nq: S.nq });
     if (S.mHist.length > 240) S.mHist.shift();
   }
-  function tickBar(b, p, v, d) { b.c = p; if (p > b.h) b.h = p; if (p < b.l) b.l = p; b.v += v; b.d += d; }
+  function tickBar(b, p) { b.c = p; if (p > b.h) b.h = p; if (p < b.l) b.l = p; }
+
+  // Spread one micro-step's volume over every tick the price travelled through. Each level's aggressor
+  // split follows the step's order-flow bias plus noise, so directional pushes leave diagonal imbalances.
+  function recordFlow(b, p0, p1, vol, agg) {
+    var k0 = Math.round(p0 / TICK), k1 = Math.round(p1 / TICK), dir = k1 >= k0 ? 1 : -1, n = Math.abs(k1 - k0) + 1, share = vol / n;
+    for (var i = 0; i < n; i++) {
+      var k = k0 + i * dir, p = k * TICK, a = Math.max(-0.95, Math.min(0.95, 0.6 * agg + 0.3 * gauss()));
+      var ask = share * (1 + a) / 2, bid = share - ask, cell = b.fp[k] || (b.fp[k] = [0, 0]);
+      cell[0] += bid; cell[1] += ask;
+      b.buy += ask; b.sell += bid; b.d += ask - bid;
+      if (b.d > b.dMax) b.dMax = b.d;
+      if (b.d < b.dMin) b.dMin = b.d;
+      b.pv += p * share; b.p2v += p * p * share;
+    }
+    b.v += vol;
+  }
+  // Open interest drifts with a regime bias (position build-up vs. liquidation) scaled by traded volume.
+  function stepOI(b, key, vol) {
+    var oi = S.oi[key] = Math.max(0, S.oi[key] + vol * (S.oiBias + 0.2 * gauss()) * 0.12);
+    b.oiC = oi; if (oi > b.oiH) b.oiH = oi; if (oi < b.oiL) b.oiL = oi;
+  }
 
   function microStep(t, dt) {
     ensureBar(Math.floor(t));
@@ -3040,6 +3134,7 @@
     var esPct = dE / S.es;
     var zi = gauss();
     var nqPct = 1.18 * esPct + S.driftLead * dt + zi * 0.15 * (sd / S.es);
+    var esPrev = S.es, nqPrev = S.nq;
     S.es += dE;
     S.nq *= (1 + nqPct);
 
@@ -3048,9 +3143,12 @@
     var vN = vE * 0.45;
     var aggE = Math.tanh(0.9 * z + S.flowBias + 0.45 * gauss());
     var aggN = Math.tanh(0.9 * (z + 0.25 * zi) + S.flowBias + 0.45 * gauss());
-    var e = S.bars.ES, n = S.bars.NQ;
-    tickBar(e[e.length - 1], S.es, vE, vE * aggE * 0.45);
-    tickBar(n[n.length - 1], S.nq, vN, vN * aggN * 0.45);
+    var e = S.bars.ES, n = S.bars.NQ, eb = e[e.length - 1], nb = n[n.length - 1];
+    tickBar(eb, S.es); tickBar(nb, S.nq);
+    recordFlow(eb, esPrev, S.es, vE, aggE);
+    recordFlow(nb, nqPrev, S.nq, vN, aggN);
+    if (rnd() < dt / 30) S.oiBias = gauss() * 0.35;
+    stepOI(eb, "ES", vE); stepOI(nb, "NQ", vN);
 
     // macro (inverse TNX/NQ by default; occasional positive-correlation regime)
     var nqPctPts = nqPct * 100, ev = (!S.prior && modOf(t) >= 840 && modOf(t) < 860) ? 5 : 1;
@@ -3080,6 +3178,7 @@
       prior: true, simSec: T_RTH_OPEN * 60, es: 6890 + gauss() * 15, nq: 25480 + gauss() * 60,
       driftES: 0, driftLead: 0, flowBias: 0, tnxBeta: -0.03,
       tnx: 4.18, vix: 16.2, dxy: 99.6, mag: MAG7.map(function () { return { pct: 0 }; }),
+      oi: { ES: 2050000 + gauss() * 20000, NQ: 268000 + gauss() * 4000 }, oiBias: 0,
       bars: { ES: [], NQ: [] }, mHist: []
     };
     // 1) prior-day RTH → PDH / PDL / PDC
@@ -3124,7 +3223,7 @@
   }
 
   function computeLevels(base) {
-    var bars = S.bars[base], t = S.simSec / 60, L = { pdh: S.pd[base].h, pdl: S.pd[base].l, pdc: S.pd[base].c, or: {} };
+    var bars = S.bars[base], t = S.simSec / 60, L = { base: base, pdh: S.pd[base].h, pdl: S.pd[base].l, pdc: S.pd[base].c, or: {} };
     var eth = slice(bars, 0, T_RTH_OPEN), rth = slice(bars, T_RTH_OPEN, T_RTH_CLOSE);
     if (eth.length) { L.onh = hiOf(eth); L.onl = loOf(eth); }
     if (rth.length) {
@@ -3189,8 +3288,16 @@
 
   /* ---------- UI state ---------- */
   var UI = { sym: "ES", tf: 5, range: "rth", or: 15, speed: 10,
-             ovl: { vpRth: true, vpEth: false, ib: true, pd: true, on: true, open: true, div: true } };
+             ovl: { vpRth: true, vpEth: false, ib: true, va: true, pd: true, on: true, open: true, div: true } };
   var LV = null; // levels for current base instrument, refreshed every frame
+
+  /* ---------- Drawings + split-view state ---------- */
+  var SR = { ES: [], NQ: [] };   // user-placed support/resistance prices, per underlying
+  var BOX = null;                // position box anchor { base, t }; prices come from the risk panel inputs
+  var TOOL = "cursor";           // cursor | hline | long | short
+  var XH = null;                 // shared crosshair { t, p, src: "fp" | "main" } that both panes follow
+  var mainGeo = null, boxGeo = null;
+  var SR_COLOR = "#f1f5f9";
 
   /* ---------- Canvas helpers ---------- */
   function fitCanvas(cv) {
@@ -3226,6 +3333,7 @@
     if (o) { add(true, o.h, "ORH" + UI.or, C.or, [8, 3], 1, T_RTH_OPEN + UI.or); add(true, o.l, "ORL" + UI.or, C.or, [8, 3], 1, T_RTH_OPEN + UI.or); }
     if (O.vpRth && L.vpRth) { add(true, L.vpRth.poc, "rPOC", C.poc, [], 1.5); add(true, L.vpRth.vah, "rVAH", C.vpRth, [3, 3]); add(true, L.vpRth.val, "rVAL", C.vpRth, [3, 3]); }
     if (O.vpEth && L.vpEth) { add(true, L.vpEth.poc, "ePOC", C.poc, [6, 3]); add(true, L.vpEth.vah, "eVAH", C.vpEth, [3, 3]); add(true, L.vpEth.val, "eVAL", C.vpEth, [3, 3]); }
+    (SR[L.base] || []).forEach(function (p) { add(true, p, L.last != null && p < L.last ? "S" : "R", SR_COLOR, [], 1.5); });
     return a;
   }
 
@@ -3261,6 +3369,7 @@
       ctx.fillStyle = C.axis; ctx.textAlign = "center";
       ctx.fillText("RTH has not opened yet (" + hhmm(S.simSec / 60) + " ET) — switch to 24h to see the overnight session", plotL + plotW / 2, mainTop + mainH / 2);
       tip.style.display = "none";
+      mainGeo = null; boxGeo = null;
       return;
     }
 
@@ -3270,6 +3379,7 @@
     levels.forEach(function (l) { if (l.p <= hi + 0.6 * rng && l.p >= lo - 0.6 * rng) { hi = Math.max(hi, l.p); lo = Math.min(lo, l.p); } });
     var padY = (hi - lo) * 0.06; hi += padY; lo -= padY;
     var Y = function (p) { return mainTop + (hi - p) / (hi - lo) * mainH; };
+    mainGeo = { t0: t0, t1: t1, tf: tf, plotL: plotL, plotR: plotR, mainTop: mainTop, mainBot: mainBot, cvdBot: cvdBot, hi: hi, lo: lo, base: base };
 
     // price grid
     var pStep = niceStep((hi - lo) / 8);
@@ -3297,6 +3407,16 @@
     if (UI.ovl.vpEth) drawProfile(LV.vpEth, C.vpEth, false);
     if (UI.ovl.vpRth) drawProfile(LV.vpRth, C.vpRth, true);
 
+    // value-area / balance-zone bands: overnight VA across the whole chart, RTH VA from the open
+    if (UI.ovl.va) {
+      [[LV.vpEth, C.vpEth, "ON value", t0], [LV.vpRth, C.vpRth, "RTH value", T_RTH_OPEN]].forEach(function (z) {
+        var P = z[0]; if (!P) return;
+        var zx0 = Math.max(plotL, X(z[3])), zy0 = Y(P.vah), zy1 = Y(P.val);
+        ctx.save(); ctx.globalAlpha = 0.09; ctx.fillStyle = z[1]; ctx.fillRect(zx0, zy0, plotR - zx0, zy1 - zy0); ctx.restore();
+        ctx.fillStyle = z[1]; ctx.textAlign = "left"; ctx.fillText(z[2], zx0 + 4, zy1 - 7);
+      });
+    }
+
     // Initial Balance box
     if (UI.ovl.ib && LV.ibh != null) {
       var ibx0 = X(T_RTH_OPEN), ibx1 = X(Math.min(T_IB_END, S.simSec / 60));
@@ -3309,6 +3429,14 @@
       var ox0 = X(T_RTH_OPEN), ox1 = X(Math.min(T_RTH_OPEN + UI.or, S.simSec / 60));
       ctx.fillStyle = "rgba(244,114,182,0.12)"; ctx.fillRect(ox0, Y(orb.h), Math.max(2, ox1 - ox0), Y(orb.l) - Y(orb.h));
       ctx.strokeStyle = C.or; ctx.lineWidth = 1; ctx.strokeRect(ox0 + 0.5, Y(orb.h) + 0.5, Math.max(2, ox1 - ox0), Y(orb.l) - Y(orb.h));
+    }
+    // window currently shown in the footprint pane
+    if (FP.on && FP.vt0 != null) {
+      var vx0 = Math.max(plotL, X(FP.vt0)), vx1 = Math.min(plotR, X(FP.vt1));
+      if (vx1 > vx0) {
+        ctx.fillStyle = "rgba(56,189,248,0.05)"; ctx.fillRect(vx0, mainTop, vx1 - vx0, mainH);
+        ctx.fillStyle = "rgba(56,189,248,0.55)"; ctx.fillRect(vx0, mainTop, vx1 - vx0, 2);
+      }
     }
 
     // level lines
@@ -3331,6 +3459,7 @@
       ctx.beginPath(); ctx.moveTo(X(d.a.t + tf / 2), Y(d.pa) + off); ctx.lineTo(X(d.b.t + tf / 2), Y(d.pb) + off); ctx.stroke(); ctx.restore();
       ctx.fillStyle = col; ctx.textAlign = "center"; ctx.fillText(d.kind === "bear" ? "▼ div" : "▲ div", X(d.b.t + tf / 2), Y(d.pb) + off * 2.4);
     });
+    drawPositionBox(ctx, X, Y, plotL, plotR, tf, base);
     ctx.restore();
 
     // ---- CVD pane (own scale; no dual axis) ----
@@ -3410,11 +3539,687 @@
         var tx = hover.x + 14; if (tx + 190 > W) tx = hover.x - 200;
         tip.style.left = tx + "px"; tip.style.top = Math.max(4, hover.y - 40) + "px";
       } else tip.style.display = "none";
-    } else tip.style.display = "none";
+    } else {
+      tip.style.display = "none";
+      if (FP.on && XH && XH.src === "fp") drawSyncedCrosshair(ctx, bars, X, Y, mainTop, mainBot, cvdBot, plotL, plotR, axisW, tf);
+    }
   }
 
-  chartCv.addEventListener("pointermove", function (e) { var r = chartCv.getBoundingClientRect(); hover = { x: e.clientX - r.left, y: e.clientY - r.top }; drawChart(); });
-  chartCv.addEventListener("pointerleave", function () { hover = null; drawChart(); });
+  // Crosshair mirrored from the footprint pane: snapped to the same bar, plus the hovered price.
+  function drawSyncedCrosshair(ctx, bars, X, Y, mainTop, mainBot, cvdBot, plotL, plotR, axisW, tf) {
+    ctx.save(); ctx.strokeStyle = "rgba(56,189,248,0.6)"; ctx.setLineDash([3, 3]);
+    for (var q = 0; q < bars.length; q++) {
+      if (XH.t >= bars[q].t && XH.t < bars[q].t + tf) {
+        var vx = Math.round(X(bars[q].t + tf / 2)) + 0.5;
+        ctx.beginPath(); ctx.moveTo(vx, mainTop); ctx.lineTo(vx, cvdBot); ctx.stroke();
+        break;
+      }
+    }
+    if (XH.p != null) {
+      var y = Math.round(Y(XH.p)) + 0.5;
+      if (y >= mainTop && y <= mainBot) {
+        ctx.beginPath(); ctx.moveTo(plotL, y); ctx.lineTo(plotR, y); ctx.stroke();
+        ctx.setLineDash([]); ctx.fillStyle = "#0e3a52"; ctx.fillRect(plotR + 1, y - 7, axisW - 2, 14);
+        ctx.fillStyle = C.text; ctx.textAlign = "left"; ctx.fillText(px(XH.p), plotR + 5, y);
+      }
+    }
+    ctx.restore();
+  }
+
+  /* ---------- Position box (long / short R:R tool) ----------
+     The box is a view of the risk panel: entry, side, stop distance and R:R live in the rk* inputs,
+     so dragging the box edits the risk calculator and editing the calculator reshapes the box. */
+  function boxPrices() {
+    if (!BOX) return null;
+    var m = riskModel();
+    if (m.sp.base !== BOX.base || m.stopPts <= 0) return null;
+    return { entry: m.entry, stop: m.stopPx, target: m.tgtPx, m: m };
+  }
+
+  function drawPositionBox(ctx, X, Y, plotL, plotR, tf, base) {
+    boxGeo = null;
+    var bp = boxPrices(); if (!bp || BOX.base !== base) return;
+    var m = bp.m, long = m.side > 0;
+    var x0 = Math.max(plotL, X(BOX.t)), x1 = Math.min(plotR, Math.max(X(BOX.t + tf * 12), x0 + 170));
+    var yE = Y(bp.entry), yS = Y(bp.stop), yT = Y(bp.target), w = x1 - x0;
+    ctx.fillStyle = "rgba(34,197,94,0.17)"; ctx.fillRect(x0, Math.min(yE, yT), w, Math.abs(yT - yE));
+    ctx.fillStyle = "rgba(239,68,68,0.17)"; ctx.fillRect(x0, Math.min(yE, yS), w, Math.abs(yS - yE));
+    hline(ctx, x0, x1, yT, C.up, [], 1.5); hline(ctx, x0, x1, yS, C.dn, [], 1.5); hline(ctx, x0, x1, yE, C.text, [], 1.5);
+    [yT, yE, yS].forEach(function (y) { ctx.fillStyle = C.text; ctx.fillRect(x0 - 3, y - 3, 6, 6); });
+
+    var tgtUsd = m.stopPts * m.rr * m.sp.pv, offT = long ? -9 : 9, offS = long ? 9 : -9;
+    ctx.font = "10px ui-monospace, Consolas, monospace"; ctx.textAlign = "left";
+    function pill(text, y, color) {
+      var tw = ctx.measureText(text).width;
+      ctx.fillStyle = "rgba(11,13,17,0.85)"; ctx.fillRect(x0 + 6, y - 7, tw + 8, 14);
+      ctx.fillStyle = color; ctx.fillText(text, x0 + 10, y);
+    }
+    pill("Target " + px(bp.target) + " · +" + (m.stopPts * m.rr).toFixed(2) + " pts · +" + money(tgtUsd) + "/ct", yT + offT, C.up);
+    pill("Stop " + px(bp.stop) + " · −" + m.stopPts.toFixed(2) + " pts · −" + money(m.riskCt) + "/ct", yS + offS, C.dn);
+    pill((long ? "LONG " : "SHORT ") + m.sym + " · " + m.rr.toFixed(2) + "R · " + m.recCt + " ct suggested", yE + (long ? 9 : -9), C.text);
+    ctx.font = "11px ui-monospace, Consolas, monospace";
+    boxGeo = { x0: x0, x1: x1, yE: yE, yS: yS, yT: yT };
+  }
+
+  /* ---------- Price-pane pointer: crosshair sync, drawing tools, box editing, footprint navigation ---------- */
+  var boxDrag = null;
+  function mainPriceAt(y) { var g = mainGeo; return g.hi - (y - g.mainTop) / (g.mainBot - g.mainTop) * (g.hi - g.lo); }
+  function mainYOf(p) { var g = mainGeo; return g.mainTop + (g.hi - p) / (g.hi - g.lo) * (g.mainBot - g.mainTop); }
+  function mainTimeAt(x) { var g = mainGeo; return g.t0 + (x - g.plotL) / (g.plotR - g.plotL) * (g.t1 - g.t0); }
+  function inMainPrice(pt) { var g = mainGeo; return g && pt.x >= g.plotL && pt.x <= g.plotR && pt.y >= g.mainTop && pt.y <= g.mainBot; }
+  function boxHit(pt) {
+    var b = boxGeo; if (!b || pt.x < b.x0 - 6 || pt.x > b.x1 + 6) return null;
+    if (Math.abs(pt.y - b.yS) <= 6) return "stop";
+    if (Math.abs(pt.y - b.yT) <= 6) return "target";
+    if (pt.y >= Math.min(b.yS, b.yT) && pt.y <= Math.max(b.yS, b.yT)) return "entry";
+    return null;
+  }
+  function localPt(cv, e) { var r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+  function setStopPts(pts) { pts = Math.max(TICK, rt(pts)); $("rkStop").value = $("rkUnit").value === "ticks" ? String(Math.round(pts / TICK)) : pts.toFixed(2); }
+  function setEntry(p) { var el = $("rkEntry"); el.value = rt(p).toFixed(2); el.dataset.manual = "1"; }
+  function snapT(t) { var g = mainGeo; return g.t0 + Math.floor((t - g.t0) / g.tf) * g.tf; }
+
+  function dragBox(pt) {
+    var bp = boxPrices(); if (!bp) return;
+    var m = bp.m, p = rt(mainPriceAt(pt.y));
+    if (boxDrag.kind === "stop") {
+      var stopPts = Math.max(TICK, m.side * (m.entry - p));
+      setStopPts(stopPts); $("rkRR").value = Math.max(0.1, m.side * (bp.target - m.entry) / rt(stopPts)).toFixed(2);
+    } else if (boxDrag.kind === "target") {
+      $("rkRR").value = Math.max(0.1, Math.max(TICK, m.side * (p - m.entry)) / m.stopPts).toFixed(2);
+    } else {
+      setEntry(p - boxDrag.dp);
+      BOX.t = Math.max(mainGeo.t0, snapT(mainTimeAt(pt.x) - boxDrag.dt));
+    }
+    renderRisk();
+  }
+
+  function placeDrawing(pt) {
+    var p = rt(mainPriceAt(pt.y)), base = mainGeo.base, list = SR[base];
+    if (TOOL === "hline") {
+      var near = -1;
+      list.forEach(function (q, i) { if (Math.abs(mainYOf(q) - pt.y) <= 6) near = i; });
+      SR[base] = near >= 0 ? list.filter(function (_, i) { return i !== near; }) : list.concat([p]);
+      showFxToast(near >= 0 ? "S/R line removed" : "S/R line placed at " + px(p));
+    } else {
+      if (SPEC[$("rkSym").value].base !== base) { $("rkSym").value = UI.sym; $("rkComm").value = SPEC[UI.sym].comm.toFixed(2); }
+      $("rkSide").value = TOOL === "long" ? "1" : "-1";
+      setEntry(p);
+      BOX = { base: base, t: snapT(mainTimeAt(pt.x)) };
+      renderRisk();
+    }
+    setTool("cursor");
+  }
+
+  function centerFootprintOn(t) {
+    var g = FP.geo; if (!g || !g.bars.length) return;
+    var idx = -1;
+    for (var i = 0; i < g.bars.length; i++) if (t >= g.bars[i].t && t < g.bars[i].t + g.tf) { idx = i; break; }
+    if (idx < 0) return;
+    FP.offset = g.bars.length - 1 - idx - (g.plotR - g.bw * FP_RIGHT_PAD - (g.plotL + g.plotR) / 2) / g.bw;
+  }
+
+  chartCv.addEventListener("pointermove", function (e) {
+    var pt = localPt(chartCv, e);
+    hover = pt;
+    if (boxDrag && mainGeo) dragBox(pt);
+    if (mainGeo && pt.x >= mainGeo.plotL && pt.x <= mainGeo.plotR && pt.y >= mainGeo.mainTop && pt.y <= mainGeo.cvdBot) {
+      XH = { t: mainTimeAt(pt.x), p: pt.y <= mainGeo.mainBot ? mainPriceAt(pt.y) : null, src: "main" };
+    } else if (XH && XH.src === "main") XH = null;
+    var hit = !boxDrag && TOOL === "cursor" ? boxHit(pt) : null;
+    chartCv.style.cursor = boxDrag || hit === "entry" ? "move" : hit ? "ns-resize" : TOOL === "cursor" ? "crosshair" : "cell";
+    scheduleDraw();
+  });
+  chartCv.addEventListener("pointerleave", function () { hover = null; if (XH && XH.src === "main") XH = null; scheduleDraw(); });
+  chartCv.addEventListener("pointerdown", function (e) {
+    if (e.button !== 0 || !mainGeo) return;
+    var pt = localPt(chartCv, e);
+    if (!inMainPrice(pt)) return;
+    if (TOOL !== "cursor") { placeDrawing(pt); scheduleDraw(); return; }
+    var hit = boxHit(pt);
+    if (hit) {
+      var bp = boxPrices();
+      boxDrag = { kind: hit, dp: rt(mainPriceAt(pt.y)) - bp.entry, dt: mainTimeAt(pt.x) - BOX.t };
+      chartCv.setPointerCapture(e.pointerId);
+      return;
+    }
+    if (FP.on) { centerFootprintOn(mainTimeAt(pt.x)); scheduleDraw(); }
+  });
+  function endBoxDrag() { if (boxDrag) { boxDrag = null; scheduleDraw(); } }
+  chartCv.addEventListener("pointerup", endBoxDrag);
+  chartCv.addEventListener("pointercancel", endBoxDrag);
+
+  /* =====================================================================
+     FOOTPRINT PANE — bid×ask clusters, stacked imbalances, VWAP σ bands,
+     OI candles, delta histogram and a per-bar statistics grid
+     ===================================================================== */
+  // Pluggable order-flow source. A live adapter must return 1-minute bars shaped like newBar()
+  // (t, o/h/l/c, v, d, fp, buy, sell, dMax, dMin, pv, p2v, oiO/oiH/oiL/oiC) and the current time in minutes.
+  var FP_SOURCE = {
+    label: "SIM",
+    minuteBars: function (base) { return S.bars[base]; },
+    nowMin: function () { return S.simSec / 60; }
+  };
+
+  var fpCv = $("fxFp"), fpTip = $("fxFpTip");
+  var FP_DEFAULT_BW = 96, FP_MIN_BW = 10, FP_MAX_BW = 260, FP_RIGHT_PAD = 1.2;
+  var FP_ROW_TICKS = [1, 2, 4, 5, 8, 10, 16, 20, 40, 80, 160];
+  var FP_IMB = { ratio: 3, stack: 3, minShare: 0.08 };   // 300% diagonal, 3+ rows stacked, ignore cells < 8% of bar max
+  var FP_STATS = [
+    { k: "v", label: "Volume" }, { k: "d", label: "Delta" }, { k: "dMax", label: "Δ Max" }, { k: "dMin", label: "Δ Min" },
+    { k: "bps", label: "Buys/s" }, { k: "sps", label: "Sells/s" }, { k: "dur", label: "Duration" }
+  ];
+  var FP_COL = { bid: "239,68,68", ask: "34,197,94", vol: "56,189,248", vwap: "#e879f9", imbBuy: "#4ade80", imbSell: "#f87171", cellText: "#c3c9d6" };
+  var FP = { on: true, pct: 50, barW: FP_DEFAULT_BW, offset: 0, lastN: 0, drag: null, hover: null, geo: null,
+             vwap: true, imb: true, vt0: null, vt1: null };
+
+  function fmtVol(v) {
+    var a = Math.abs(Math.round(v)), s = v < 0 ? "−" : "";
+    if (a < 1000) return s + a;
+    if (a < 10000) return s + (a / 1000).toFixed(1) + "k";
+    if (a < 1e6) return s + Math.round(a / 1000) + "k";
+    return s + (a / 1e6).toFixed(2) + "M";
+  }
+  function fmtSignedVol(v) { return (v > 0 ? "+" : "") + fmtVol(v); }
+  function fmtOI(v) { return v >= 1e6 ? (v / 1e6).toFixed(3) + "M" : (v / 1e3).toFixed(1) + "k"; }
+  function fmtDur(sec) { sec = Math.max(0, Math.round(sec)); var h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, s = sec % 60; return (h ? h + ":" + pad(m) : m) + ":" + pad(s); }
+  function fmtRate(r) { return r >= 100 ? String(Math.round(r)) : r.toFixed(1); }
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+
+  // Time-bar aggregation of minute bars, carrying order-flow stats and a session-anchored VWAP / σ.
+  function fpAggregate(mins, tf, t0, t1, nowMin) {
+    var out = [], cur = null, run = 0, cumV = 0, cumPV = 0, cumP2V = 0;
+    for (var i = 0; i < mins.length; i++) {
+      var m = mins[i]; if (m.t < t0 || m.t >= t1) continue;
+      var k = t0 + Math.floor((m.t - t0) / tf) * tf;
+      if (!cur || cur.t !== k) {
+        cur = { t: k, o: m.o, h: m.h, l: m.l, c: m.c, v: 0, d: 0, buy: 0, sell: 0, dMax: 0, dMin: 0,
+                oiO: m.oiO, oiH: m.oiH, oiL: m.oiL, oiC: m.oiC, i0: i, i1: i, vwap: m.c, sd: 0 };
+        out.push(cur); run = 0;
+      }
+      if (m.h > cur.h) cur.h = m.h;
+      if (m.l < cur.l) cur.l = m.l;
+      if (m.oiH > cur.oiH) cur.oiH = m.oiH;
+      if (m.oiL < cur.oiL) cur.oiL = m.oiL;
+      cur.c = m.c; cur.oiC = m.oiC; cur.i1 = i;
+      cur.dMax = Math.max(cur.dMax, run + m.dMax); cur.dMin = Math.min(cur.dMin, run + m.dMin); run += m.d;
+      cur.v += m.v; cur.d += m.d; cur.buy += m.buy; cur.sell += m.sell;
+      cumV += m.v; cumPV += m.pv; cumP2V += m.p2v;
+      if (cumV > 0) { cur.vwap = cumPV / cumV; cur.sd = Math.sqrt(Math.max(0, cumP2V / cumV - cur.vwap * cur.vwap)); }
+    }
+    out.forEach(function (b) { b.dur = Math.max(1, (Math.min(b.t + tf, nowMin) - b.t) * 60); b.bps = b.buy / b.dur; b.sps = b.sell / b.dur; });
+    return out;
+  }
+
+  // Merge a bar's per-tick prints into rows of `rowTicks`, then flag diagonal and stacked imbalances.
+  function fpCells(bar, mins, rowTicks) {
+    var map = {}, lo = Infinity, hi = -Infinity;
+    for (var i = bar.i0; i <= bar.i1; i++) {
+      var fp = mins[i].fp;
+      for (var key in fp) {
+        var r = Math.floor(+key / rowTicks), c = map[r] || (map[r] = [0, 0]);
+        c[0] += fp[key][0]; c[1] += fp[key][1];
+        if (r < lo) lo = r;
+        if (r > hi) hi = r;
+      }
+    }
+    if (lo > hi) return null;
+    var rows = [], max = 0, poc = lo, pocV = -1;
+    for (var rr = lo; rr <= hi; rr++) {
+      var cc = map[rr] || [0, 0];
+      rows.push({ r: rr, bid: cc[0], ask: cc[1], buyImb: false, sellImb: false });
+      max = Math.max(max, cc[0], cc[1]);
+      if (cc[0] + cc[1] > pocV) { pocV = cc[0] + cc[1]; poc = rr; }
+    }
+    var minVol = max * FP_IMB.minShare;
+    for (var j = 0; j < rows.length; j++) {
+      var x = rows[j];
+      if (j > 0) x.buyImb = x.ask >= minVol && x.ask >= FP_IMB.ratio * Math.max(rows[j - 1].bid, 1);              // ask vs bid one row below
+      if (j < rows.length - 1) x.sellImb = x.bid >= minVol && x.bid >= FP_IMB.ratio * Math.max(rows[j + 1].ask, 1); // bid vs ask one row above
+    }
+    var stacks = [];
+    [["buyImb", "buy"], ["sellImb", "sell"]].forEach(function (kd) {
+      var runLen = 0;
+      for (var q = 0; q <= rows.length; q++) {
+        if (q < rows.length && rows[q][kd[0]]) { runLen++; continue; }
+        if (runLen >= FP_IMB.stack) stacks.push({ kind: kd[1], r0: rows[q - runLen].r, r1: rows[q - 1].r });
+        runLen = 0;
+      }
+    });
+    return { rows: rows, max: max, poc: poc, stacks: stacks };
+  }
+
+  function fpLayout(W, H) {
+    var axisW = 74, plotL = 4, plotR = W - axisW, top = 22, timeH = 18, gap = 6, oiH = 66, dH = 58, statRowH = 16;
+    var statsBot = H - timeH, statsTop = statsBot - FP_STATS.length * statRowH;
+    var dBot = statsTop - gap, dTop = dBot - dH, oiBot = dTop - gap, oiTop = oiBot - oiH, mainBot = oiTop - gap;
+    return { axisW: axisW, plotL: plotL, plotR: plotR, plotW: plotR - plotL, mainTop: top, mainBot: mainBot, mainH: mainBot - top,
+             oiTop: oiTop, oiBot: oiBot, dTop: dTop, dBot: dBot, statsTop: statsTop, statsBot: statsBot, statRowH: statRowH };
+  }
+
+  function drawFootprint() {
+    if (!FP.on || !S) return;
+    var f = fitCanvas(fpCv); if (!f) return;
+    var ctx = f.ctx, W = f.w, H = f.h, base = SPEC[UI.sym].base, tf = UI.tf, nowMin = FP_SOURCE.nowMin();
+    var t0 = UI.range === "rth" ? T_RTH_OPEN : 0;
+    var mins = FP_SOURCE.minuteBars(base), bars = fpAggregate(mins, tf, t0, T_RTH_CLOSE, nowMin), n = bars.length;
+    var Lo = fpLayout(W, H), bw = FP.barW;
+
+    ctx.clearRect(0, 0, W, H); ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H);
+    ctx.textBaseline = "middle";
+    if (!n) {
+      FP.geo = null; FP.vt0 = FP.vt1 = null; fpTip.style.display = "none";
+      ctx.font = "11px ui-monospace, Consolas, monospace"; ctx.fillStyle = C.axis; ctx.textAlign = "center";
+      ctx.fillText("No bars yet in this range — switch to 24h for the overnight session", Lo.plotL + Lo.plotW / 2, Lo.mainTop + Lo.mainH / 2);
+      return;
+    }
+
+    // keep the view anchored on the same bars while new ones print, unless following live
+    if (FP.offset > 0.5 && n > FP.lastN && FP.lastN) FP.offset += n - FP.lastN;
+    FP.lastN = n;
+    FP.offset = clamp(FP.offset, -4, Math.max(0, n - 2));
+    var rightPad = bw * FP_RIGHT_PAD;
+    var xOf = function (i) { return Lo.plotR - rightPad - (n - 1 - i - FP.offset) * bw; };
+    var vis = [];
+    for (var i = 0; i < n; i++) { var cx = xOf(i); if (cx > Lo.plotL - bw && cx < Lo.plotR + bw) vis.push(i); }
+    if (!vis.length) vis.push(n - 1);
+    FP.vt0 = bars[vis[0]].t; FP.vt1 = bars[vis[vis.length - 1]].t + tf;
+
+    // vertical scale fitted to visible bars
+    var hi = -Infinity, lo = Infinity;
+    vis.forEach(function (ix) { hi = Math.max(hi, bars[ix].h); lo = Math.min(lo, bars[ix].l); });
+    var padP = Math.max((hi - lo) * 0.08, TICK * 4); hi += padP; lo -= padP;
+    var Y = function (p) { return Lo.mainTop + (hi - p) / (hi - lo) * Lo.mainH; };
+    var priceAt = function (y) { return hi - (y - Lo.mainTop) / Lo.mainH * (hi - lo); };
+
+    // row size: smallest tick multiple that keeps rows legible at this zoom
+    var cluW = bw - 4 - Math.max(3, Math.min(8, bw * 0.08)) - 4, halfW = cluW / 2;
+    var showText = bw >= 24 && halfW >= 22, fontPx = halfW >= 40 ? 11 : halfW >= 30 ? 10 : 9;
+    var pxPerTick = Lo.mainH / ((hi - lo) / TICK), rowTicks = FP_ROW_TICKS[FP_ROW_TICKS.length - 1];
+    for (var ri = 0; ri < FP_ROW_TICKS.length; ri++) if (FP_ROW_TICKS[ri] * pxPerTick >= (showText ? fontPx + 4 : 4)) { rowTicks = FP_ROW_TICKS[ri]; break; }
+    var rowPts = rowTicks * TICK;
+
+    FP.geo = { bars: bars, n: n, bw: bw, tf: tf, plotL: Lo.plotL, plotR: Lo.plotR, mainTop: Lo.mainTop, mainBot: Lo.mainBot, statsBot: Lo.statsBot, priceAt: priceAt, xOf: xOf, cells: {}, rowPts: rowPts, base: base };
+
+    // grid + price axis
+    ctx.font = "11px ui-monospace, Consolas, monospace";
+    var pStep = niceStep((hi - lo) / 9);
+    ctx.textAlign = "left";
+    for (var gp = Math.ceil(lo / pStep) * pStep; gp <= hi; gp += pStep) {
+      var gy = Math.round(Y(gp)) + 0.5;
+      ctx.strokeStyle = C.grid; ctx.beginPath(); ctx.moveTo(Lo.plotL, gy); ctx.lineTo(Lo.plotR, gy); ctx.stroke();
+      ctx.fillStyle = C.faint; ctx.fillText(px(gp), Lo.plotR + 6, gy);
+    }
+    ctx.strokeStyle = C.line;
+    [[Lo.mainTop, Lo.mainBot], [Lo.oiTop, Lo.oiBot], [Lo.dTop, Lo.dBot], [Lo.statsTop, Lo.statsBot]].forEach(function (pn) { ctx.strokeRect(Lo.plotL + 0.5, pn[0] + 0.5, Lo.plotW, pn[1] - pn[0]); });
+
+    ctx.save(); ctx.beginPath(); ctx.rect(Lo.plotL, Lo.mainTop, Lo.plotW, Lo.mainH); ctx.clip();
+    if (FP.vwap) drawVwapBands(ctx, bars, vis, xOf, Y, bw);
+    var cellsAll = {};
+    vis.forEach(function (ix) { cellsAll[ix] = fpCells(bars[ix], mins, rowTicks); });
+    FP.geo.cells = cellsAll;
+    if (FP.imb) drawStackZones(ctx, bars, vis, cellsAll, xOf, Y, rowPts, Lo, bw);
+    vis.forEach(function (ix) { drawCluster(ctx, bars[ix], cellsAll[ix], xOf(ix), Y, bw, rowPts, showText, fontPx); });
+    if (FP.vwap) drawVwapLine(ctx, bars, vis, xOf, Y);
+    drawFpOverlays(ctx, Lo, Y, base);
+    ctx.restore();
+
+    drawOiPane(ctx, bars, vis, xOf, Lo, bw);
+    drawDeltaPane(ctx, bars, vis, xOf, Lo, bw);
+    drawStatsGrid(ctx, bars, vis, xOf, Lo, bw);
+
+    // time axis
+    ctx.font = "10px ui-monospace, Consolas, monospace"; ctx.fillStyle = C.axis; ctx.textAlign = "center";
+    var every = Math.max(1, Math.ceil(56 / bw));
+    vis.forEach(function (ix) { if (ix % every === 0) ctx.fillText(hhmm(bars[ix].t), xOf(ix), H - 9); });
+
+    // last-price tag
+    var last = bars[n - 1], ly = Y(last.c);
+    if (ly >= Lo.mainTop && ly <= Lo.mainBot) {
+      ctx.font = "bold 11px ui-monospace, Consolas, monospace"; ctx.textAlign = "left";
+      ctx.fillStyle = last.c >= LV.pdc ? C.up : C.dn; ctx.fillRect(Lo.plotR + 1, ly - 7, Lo.axisW - 2, 14);
+      ctx.fillStyle = C.ink; ctx.fillText(px(last.c), Lo.plotR + 5, ly);
+    }
+
+    // header
+    ctx.font = "bold 10px ui-monospace, Consolas, monospace"; ctx.textAlign = "left"; ctx.fillStyle = C.text;
+    var head = "FOOTPRINT · " + UI.sym + " · " + tf + "m · bid × ask · row " + rowPts.toFixed(2) + (rowTicks > 1 ? " (" + rowTicks + "t)" : "") + " · " + FP_SOURCE.label;
+    ctx.fillText(head, Lo.plotL + 4, 11);
+    ctx.textAlign = "right"; ctx.font = "10px ui-monospace, Consolas, monospace";
+    ctx.fillStyle = FP.offset > 0.5 ? C.poc : C.faint;
+    ctx.fillText(FP.offset > 0.5 ? "◀ scrolled back · dbl-click for live" : "● live", Lo.plotR - 4, 11);
+
+    drawFpCrosshair(ctx, bars, xOf, Y, Lo, tf, bw);
+  }
+
+  function drawVwapBands(ctx, bars, vis, xOf, Y, bw) {
+    var a = Math.max(0, vis[0] - 1), b = Math.min(bars.length - 1, vis[vis.length - 1] + 1);
+    [[2, "rgba(232,121,249,0.06)"], [1, "rgba(232,121,249,0.09)"]].forEach(function (band) {
+      ctx.beginPath();
+      for (var i = a; i <= b; i++) { var x = xOf(i), y = Y(bars[i].vwap + band[0] * bars[i].sd); if (i === a) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
+      for (i = b; i >= a; i--) ctx.lineTo(xOf(i), Y(bars[i].vwap - band[0] * bars[i].sd));
+      ctx.closePath(); ctx.fillStyle = band[1]; ctx.fill();
+    });
+    [-2, -1, 1, 2].forEach(function (k) {
+      ctx.save(); ctx.strokeStyle = "rgba(232,121,249," + (Math.abs(k) === 1 ? 0.45 : 0.3) + ")"; ctx.setLineDash([4, 4]); ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (var i = a; i <= b; i++) { var x = xOf(i), y = Y(bars[i].vwap + k * bars[i].sd); if (i === a) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
+      ctx.stroke(); ctx.restore();
+    });
+  }
+  function drawVwapLine(ctx, bars, vis, xOf, Y) {
+    var a = Math.max(0, vis[0] - 1), b = Math.min(bars.length - 1, vis[vis.length - 1] + 1);
+    ctx.save(); ctx.strokeStyle = FP_COL.vwap; ctx.lineWidth = 1.75; ctx.globalAlpha = 0.9; ctx.beginPath();
+    for (var i = a; i <= b; i++) { if (i === a) ctx.moveTo(xOf(i), Y(bars[i].vwap)); else ctx.lineTo(xOf(i), Y(bars[i].vwap)); }
+    ctx.stroke(); ctx.restore();
+  }
+
+  // Stacked-imbalance zones: a band from the bar to the right edge until a later bar trades back through it.
+  function drawStackZones(ctx, bars, vis, cellsAll, xOf, Y, rowPts, Lo, bw) {
+    vis.forEach(function (ix) {
+      var cells = cellsAll[ix]; if (!cells) return;
+      cells.stacks.forEach(function (s) {
+        var pTop = (s.r1 + 1) * rowPts, pBot = s.r0 * rowPts, mid = (pTop + pBot) / 2, xEnd = Lo.plotR;
+        for (var j = ix + 1; j < bars.length; j++) if (bars[j].l <= mid && bars[j].h >= mid) { xEnd = xOf(j); break; }
+        var x0 = xOf(ix) + bw / 2 - 2, col = s.kind === "buy" ? FP_COL.ask : FP_COL.bid;
+        ctx.fillStyle = "rgba(" + col + ",0.10)"; ctx.fillRect(x0, Y(pTop), Math.max(0, xEnd - x0), Y(pBot) - Y(pTop));
+        ctx.fillStyle = "rgba(" + col + ",0.95)"; ctx.fillRect(x0, Y(pTop), 3, Y(pBot) - Y(pTop));
+      });
+    });
+  }
+
+  function drawCluster(ctx, b, cells, cx, Y, bw, rowPts, showText, fontPx) {
+    var slotL = cx - bw / 2 + 2, cw = Math.max(3, Math.min(8, bw * 0.08)), up = b.c >= b.o;
+    // narrow OHLC candle at the left of the cluster
+    var candleX = bw >= 24 ? slotL + cw / 2 : cx;
+    ctx.strokeStyle = up ? C.up : C.dn; ctx.fillStyle = up ? C.up : C.dn; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(Math.round(candleX) + 0.5, Y(b.h)); ctx.lineTo(Math.round(candleX) + 0.5, Y(b.l)); ctx.stroke();
+    ctx.fillRect(candleX - cw / 2, Math.min(Y(b.o), Y(b.c)), cw, Math.max(1, Math.abs(Y(b.c) - Y(b.o))));
+    if (!cells || bw < 24) return;
+
+    var x0 = slotL + cw + 4, x1 = cx + bw / 2 - 2, mid = (x0 + x1) / 2;
+    ctx.font = fontPx + "px ui-monospace, Consolas, monospace";
+    cells.rows.forEach(function (row) {
+      var yTop = Y((row.r + 1) * rowPts), yBot = Y(row.r * rowPts), h = yBot - yTop, inset = h >= 6 ? 1 : 0;
+      ctx.fillStyle = "rgba(" + FP_COL.bid + "," + (0.07 + 0.6 * row.bid / cells.max).toFixed(3) + ")";
+      ctx.fillRect(x0, yTop + inset, mid - x0 - 0.5, h - inset);
+      ctx.fillStyle = "rgba(" + FP_COL.ask + "," + (0.07 + 0.6 * row.ask / cells.max).toFixed(3) + ")";
+      ctx.fillRect(mid + 0.5, yTop + inset, x1 - mid - 0.5, h - inset);
+      if (row.r === cells.poc) { ctx.strokeStyle = C.poc; ctx.lineWidth = 1; ctx.strokeRect(x0 + 0.5, yTop + 0.5, x1 - x0 - 1, h - 1); }
+      if (showText) {
+        var ty = Math.round((yTop + yBot) / 2), sellHot = FP.imb && row.sellImb, buyHot = FP.imb && row.buyImb;
+        ctx.font = (sellHot ? "bold " : "") + fontPx + "px ui-monospace, Consolas, monospace";
+        ctx.fillStyle = sellHot ? FP_COL.imbSell : FP_COL.cellText; ctx.textAlign = "right"; ctx.fillText(fmtVol(row.bid), Math.round(mid - 3), ty);
+        ctx.font = (buyHot ? "bold " : "") + fontPx + "px ui-monospace, Consolas, monospace";
+        ctx.fillStyle = buyHot ? FP_COL.imbBuy : FP_COL.cellText; ctx.textAlign = "left"; ctx.fillText(fmtVol(row.ask), Math.round(mid + 3), ty);
+      } else if (FP.imb && (row.buyImb || row.sellImb)) {
+        ctx.fillStyle = row.buyImb ? FP_COL.imbBuy : FP_COL.imbSell;
+        ctx.fillRect(row.buyImb ? x1 - 2 : x0, yTop + inset, 2, h - inset);
+      }
+    });
+  }
+
+  // S/R lines and the position-box levels mirrored from the price pane.
+  function drawFpOverlays(ctx, Lo, Y, base) {
+    (SR[base] || []).forEach(function (p) { hline(ctx, Lo.plotL, Lo.plotR, Y(p), SR_COLOR, [], 1.25); });
+    var bp = BOX && BOX.base === base ? boxPrices() : null;
+    if (!bp) return;
+    hline(ctx, Lo.plotL, Lo.plotR, Y(bp.target), C.up, [6, 3], 1.25);
+    hline(ctx, Lo.plotL, Lo.plotR, Y(bp.stop), C.dn, [6, 3], 1.25);
+    hline(ctx, Lo.plotL, Lo.plotR, Y(bp.entry), C.text, [6, 3], 1.25);
+  }
+
+  function paneLabel(ctx, text, x, y) { ctx.font = "10px ui-monospace, Consolas, monospace"; ctx.textAlign = "left"; ctx.fillStyle = C.axis; ctx.fillText(text, x, y); }
+
+  function drawOiPane(ctx, bars, vis, xOf, Lo, bw) {
+    var hi = -Infinity, lo = Infinity;
+    vis.forEach(function (ix) { hi = Math.max(hi, bars[ix].oiH); lo = Math.min(lo, bars[ix].oiL); });
+    var pd = Math.max((hi - lo) * 0.1, 1); hi += pd; lo -= pd;
+    var h = Lo.oiBot - Lo.oiTop, OY = function (v) { return Lo.oiTop + (hi - v) / (hi - lo) * h; };
+    var cw = Math.max(2, Math.min(bw * 0.5, 18));
+    ctx.save(); ctx.beginPath(); ctx.rect(Lo.plotL, Lo.oiTop, Lo.plotW, h); ctx.clip();
+    vis.forEach(function (ix) {
+      var b = bars[ix], x = xOf(ix), up = b.oiC >= b.oiO, col = up ? C.up : C.dn;
+      ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(Math.round(x) + 0.5, OY(b.oiH)); ctx.lineTo(Math.round(x) + 0.5, OY(b.oiL)); ctx.stroke();
+      ctx.fillRect(x - cw / 2, Math.min(OY(b.oiO), OY(b.oiC)), cw, Math.max(1, Math.abs(OY(b.oiC) - OY(b.oiO))));
+    });
+    ctx.restore();
+    var lastB = bars[vis[vis.length - 1]];
+    paneLabel(ctx, "Open interest · Δ " + fmtSignedVol(lastB.oiC - lastB.oiO), Lo.plotL + 6, Lo.oiTop + 9);
+    ctx.fillStyle = C.faint; ctx.fillText(fmtOI(hi - pd), Lo.plotR + 6, Lo.oiTop + 8); ctx.fillText(fmtOI(lo + pd), Lo.plotR + 6, Lo.oiBot - 8);
+  }
+
+  function drawDeltaPane(ctx, bars, vis, xOf, Lo, bw) {
+    var m = 1; vis.forEach(function (ix) { m = Math.max(m, Math.abs(bars[ix].d)); });
+    var h = Lo.dBot - Lo.dTop, zero = Lo.dTop + h / 2, DY = function (v) { return zero - v / m * (h / 2 - 4); };
+    var cw = Math.max(2, Math.min(bw * 0.6, 26));
+    hline(ctx, Lo.plotL, Lo.plotR, zero, "#39405a", [3, 3]);
+    vis.forEach(function (ix) {
+      var b = bars[ix], y = DY(b.d);
+      ctx.fillStyle = b.d >= 0 ? C.up : C.dn; ctx.fillRect(xOf(ix) - cw / 2, Math.min(y, zero), cw, Math.max(1, Math.abs(zero - y)));
+    });
+    paneLabel(ctx, "Delta · per bar", Lo.plotL + 6, Lo.dTop + 9);
+    ctx.fillStyle = C.faint; ctx.fillText("+" + fmtVol(m), Lo.plotR + 6, Lo.dTop + 8); ctx.fillText(fmtVol(-m), Lo.plotR + 6, Lo.dBot - 8);
+  }
+
+  function statCell(k, b, mx) {
+    var v = b[k], a, rgb;
+    if (k === "v") { a = v / mx.v; rgb = FP_COL.vol; return { t: fmtVol(v), bg: "rgba(" + rgb + "," + (0.06 + 0.42 * a).toFixed(3) + ")" }; }
+    if (k === "d") { a = Math.abs(v) / mx.d; rgb = v >= 0 ? FP_COL.ask : FP_COL.bid; return { t: fmtSignedVol(v), bg: "rgba(" + rgb + "," + (0.06 + 0.5 * a).toFixed(3) + ")" }; }
+    if (k === "dMax") { a = v / mx.dMax; return { t: fmtSignedVol(v), bg: "rgba(" + FP_COL.ask + "," + (0.05 + 0.4 * a).toFixed(3) + ")" }; }
+    if (k === "dMin") { a = -v / mx.dMin; return { t: fmtSignedVol(v), bg: "rgba(" + FP_COL.bid + "," + (0.05 + 0.4 * a).toFixed(3) + ")" }; }
+    if (k === "bps") { a = v / mx.bps; return { t: fmtRate(v), bg: "rgba(" + FP_COL.ask + "," + (0.05 + 0.4 * a).toFixed(3) + ")" }; }
+    if (k === "sps") { a = v / mx.sps; return { t: fmtRate(v), bg: "rgba(" + FP_COL.bid + "," + (0.05 + 0.4 * a).toFixed(3) + ")" }; }
+    return { t: fmtDur(v), bg: b.dur < mx.fullDur ? "rgba(245,158,11,0.16)" : "rgba(139,147,167,0.08)" };
+  }
+
+  function drawStatsGrid(ctx, bars, vis, xOf, Lo, bw) {
+    var mx = { v: 1, d: 1, dMax: 1, dMin: 1, bps: 0.001, sps: 0.001, fullDur: UI.tf * 60 };
+    vis.forEach(function (ix) {
+      var b = bars[ix];
+      mx.v = Math.max(mx.v, b.v); mx.d = Math.max(mx.d, Math.abs(b.d)); mx.dMax = Math.max(mx.dMax, b.dMax);
+      mx.dMin = Math.max(mx.dMin, -b.dMin); mx.bps = Math.max(mx.bps, b.bps); mx.sps = Math.max(mx.sps, b.sps);
+    });
+    var rh = Lo.statRowH, showTxt = bw >= 34;
+    ctx.font = "10px ui-monospace, Consolas, monospace"; ctx.textBaseline = "middle";
+    FP_STATS.forEach(function (st, r) {
+      var y = Lo.statsTop + r * rh;
+      vis.forEach(function (ix) {
+        var b = bars[ix], cell = statCell(st.k, b, mx), x = xOf(ix);
+        ctx.fillStyle = cell.bg; ctx.fillRect(x - bw / 2 + 1, y + 1, bw - 2, rh - 1);
+        if (showTxt) { ctx.fillStyle = C.text; ctx.textAlign = "center"; ctx.fillText(cell.t, Math.round(x), y + rh / 2 + 0.5); }
+      });
+      ctx.fillStyle = C.axis; ctx.textAlign = "left"; ctx.fillText(st.label, Lo.plotR + 6, y + rh / 2 + 0.5);
+      if (r) { ctx.fillStyle = C.line; ctx.fillRect(Lo.plotL, y, Lo.plotW, 1); }
+    });
+  }
+
+  function drawFpCrosshair(ctx, bars, xOf, Y, Lo, tf, bw) {
+    var own = FP.hover && !FP.drag && FP.hover.x >= Lo.plotL && FP.hover.x <= Lo.plotR && FP.hover.y >= Lo.mainTop && FP.hover.y <= Lo.statsBot;
+    var ext = !own && XH && XH.src === "main";
+    var ix = -1, price = null;
+    if (own) {
+      ix = Math.round(fpIndexAt(FP.hover.x));
+      if (FP.hover.y <= Lo.mainBot) price = FP.geo.priceAt(FP.hover.y);
+    } else if (ext) {
+      for (var q = 0; q < bars.length; q++) if (XH.t >= bars[q].t && XH.t < bars[q].t + tf) { ix = q; break; }
+      price = XH.p;
+    }
+    if (ix < 0 || ix >= bars.length) { fpTip.style.display = "none"; return; }
+    var x = xOf(ix);
+    if (x >= Lo.plotL && x <= Lo.plotR) {
+      ctx.fillStyle = "rgba(230,233,239,0.05)"; ctx.fillRect(x - bw / 2, Lo.mainTop, bw, Lo.statsBot - Lo.mainTop);
+      ctx.save(); ctx.strokeStyle = ext ? "rgba(56,189,248,0.6)" : "rgba(230,233,239,0.35)"; ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.moveTo(Math.round(x) + 0.5, Lo.mainTop); ctx.lineTo(Math.round(x) + 0.5, Lo.statsBot); ctx.stroke(); ctx.restore();
+    }
+    if (price != null) {
+      var y = Math.round(Y(price)) + 0.5;
+      if (y >= Lo.mainTop && y <= Lo.mainBot) {
+        ctx.save(); ctx.strokeStyle = ext ? "rgba(56,189,248,0.6)" : "rgba(230,233,239,0.35)"; ctx.setLineDash([3, 3]);
+        ctx.beginPath(); ctx.moveTo(Lo.plotL, y); ctx.lineTo(Lo.plotR, y); ctx.stroke(); ctx.restore();
+        ctx.font = "11px ui-monospace, Consolas, monospace"; ctx.textAlign = "left";
+        ctx.fillStyle = ext ? "#0e3a52" : "#39405a"; ctx.fillRect(Lo.plotR + 1, y - 7, Lo.axisW - 2, 14);
+        ctx.fillStyle = C.text; ctx.fillText(px(price), Lo.plotR + 5, y);
+      }
+    }
+    if (own) showFpTip(bars[ix], ix, price, tf); else fpTip.style.display = "none";
+  }
+
+  function showFpTip(b, ix, price, tf) {
+    var g = FP.geo, cells = g.cells[ix], rowLine = "";
+    if (cells && price != null) {
+      var r = Math.floor(price / g.rowPts + 1e-9);
+      cells.rows.forEach(function (row) {
+        if (row.r !== r) return;
+        rowLine = "<br>@ " + px(row.r * g.rowPts) + (g.rowPts > TICK ? "–" + px((row.r + 1) * g.rowPts) : "") +
+          "  <span class='dn'>" + fmtVol(row.bid) + "</span> × <span class='up'>" + fmtVol(row.ask) + "</span>" +
+          (row.buyImb ? " <span class='up'>buy imb</span>" : "") + (row.sellImb ? " <span class='dn'>sell imb</span>" : "");
+      });
+    }
+    var stacks = cells ? cells.stacks.length : 0;
+    fpTip.innerHTML = "<b>" + hhmm(b.t) + " · " + tf + "m · " + g.base + " footprint</b><br>" +
+      "O " + px(b.o) + "  H " + px(b.h) + "<br>L " + px(b.l) + "  C " + px(b.c) + "<br>" +
+      "Vol " + fmtVol(b.v) + "  Δ <span class='" + cls(b.d) + "'>" + fmtSignedVol(b.d) + "</span><br>" +
+      "Δ max " + fmtSignedVol(b.dMax) + "  min " + fmtSignedVol(b.dMin) + "<br>" +
+      "OI Δ <span class='" + cls(b.oiC - b.oiO) + "'>" + fmtSignedVol(b.oiC - b.oiO) + "</span>  VWAP " + px(b.vwap) +
+      (stacks ? "<br><span style='color:" + C.poc + "'>" + stacks + " stacked imbalance" + (stacks > 1 ? "s" : "") + "</span>" : "") + rowLine;
+    fpTip.style.display = "block";
+    var W = fpCv.clientWidth, tx = FP.hover.x + 14;
+    if (tx + 220 > W) tx = FP.hover.x - 230;
+    fpTip.style.left = Math.max(4, tx) + "px"; fpTip.style.top = Math.max(4, FP.hover.y - 40) + "px";
+  }
+
+  /* ---------- Footprint interaction: drag/scroll, wheel zoom, keyboard, crosshair sync ---------- */
+  function fpIndexAt(x) { var g = FP.geo; return g.n - 1 - FP.offset - (g.plotR - g.bw * FP_RIGHT_PAD - x) / g.bw; }
+  function fpZoom(factor, x) {
+    var g = FP.geo; if (!g) return;
+    var idx = fpIndexAt(x), bw = clamp(FP.barW * factor, FP_MIN_BW, FP_MAX_BW);
+    FP.barW = bw;
+    FP.offset = g.n - 1 - idx - (g.plotR - bw * FP_RIGHT_PAD - x) / bw;
+  }
+  function fpLive() { FP.offset = 0; FP.barW = FP_DEFAULT_BW; }
+  function updateXhFromFp() {
+    var g = FP.geo, h = FP.hover;
+    if (!g || !h || h.x < g.plotL || h.x > g.plotR || h.y < g.mainTop || h.y > g.statsBot) { if (XH && XH.src === "fp") XH = null; return; }
+    var ix = clamp(Math.round(fpIndexAt(h.x)), 0, g.n - 1);
+    XH = { t: g.bars[ix].t + g.tf / 2, p: h.y <= g.mainBot ? g.priceAt(h.y) : null, src: "fp" };
+  }
+
+  var drawQueued = false;
+  function scheduleDraw() {
+    if (drawQueued) return;
+    drawQueued = true;
+    requestAnimationFrame(function () { drawQueued = false; if (!S) return; drawFootprint(); drawChart(); });
+  }
+
+  fpCv.addEventListener("pointerdown", function (e) {
+    if (e.button !== 0) return;
+    fpCv.setPointerCapture(e.pointerId); fpCv.classList.add("grabbing");
+    FP.drag = { x: e.clientX, off: FP.offset };
+  });
+  fpCv.addEventListener("pointermove", function (e) {
+    FP.hover = localPt(fpCv, e);
+    if (FP.drag && FP.geo) FP.offset = FP.drag.off + (e.clientX - FP.drag.x) / FP.geo.bw;
+    updateXhFromFp(); scheduleDraw();
+  });
+  function endFpDrag() { FP.drag = null; fpCv.classList.remove("grabbing"); scheduleDraw(); }
+  fpCv.addEventListener("pointerup", endFpDrag);
+  fpCv.addEventListener("pointercancel", endFpDrag);
+  fpCv.addEventListener("pointerleave", function () { FP.hover = null; if (XH && XH.src === "fp") XH = null; fpTip.style.display = "none"; scheduleDraw(); });
+  fpCv.addEventListener("dblclick", function () { fpLive(); scheduleDraw(); });
+  fpCv.addEventListener("wheel", function (e) {
+    if (!FP.geo) return;
+    e.preventDefault();
+    var unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1, dx = e.deltaX * unit, dy = e.deltaY * unit;
+    if (Math.abs(dx) > Math.abs(dy) || e.shiftKey) FP.offset -= (Math.abs(dx) > Math.abs(dy) ? dx : dy) / FP.geo.bw;
+    else fpZoom(Math.exp(-dy * 0.0015), localPt(fpCv, e).x);
+    updateXhFromFp(); scheduleDraw();
+  }, { passive: false });
+  fpCv.addEventListener("keydown", function (e) {
+    var g = FP.geo; if (!g) return;
+    var handled = true;
+    if (e.key === "ArrowLeft") FP.offset += 1;
+    else if (e.key === "ArrowRight") FP.offset -= 1;
+    else if (e.key === "+" || e.key === "=") fpZoom(1.2, (g.plotL + g.plotR) / 2);
+    else if (e.key === "-" || e.key === "_") fpZoom(1 / 1.2, (g.plotL + g.plotR) / 2);
+    else if (e.key === "End") fpLive();
+    else if (e.key === "Home") FP.offset = g.n - 2;
+    else handled = false;
+    if (handled) { e.preventDefault(); scheduleDraw(); }
+  });
+
+  /* ---------- Split toggle + draggable divider ---------- */
+  var panesEl = $("fxPanes"), dividerEl = $("fxDivider"), fpPaneEl = $("fxFpPane");
+  function loadPref(key, fallback) { try { var v = localStorage.getItem(key); return v == null ? fallback : v; } catch (err) { return fallback; } }
+  function savePref(key, val) { try { localStorage.setItem(key, String(val)); } catch (err) { /* storage unavailable (private mode) — keep in-memory only */ } }
+  function setSplitPct(pct) {
+    FP.pct = clamp(Math.round(pct), 20, 80);
+    panesEl.style.setProperty("--fp-pct", FP.pct + "%");
+    dividerEl.setAttribute("aria-valuenow", String(FP.pct));
+  }
+  function applySplit() {
+    panesEl.classList.toggle("split", FP.on);
+    $("fxGrid").classList.toggle("split", FP.on);
+    $("fxTools").classList.toggle("no-fp", !FP.on);
+    fpPaneEl.hidden = !FP.on; dividerEl.hidden = !FP.on;
+    var btn = $("fxSplitBtn"); btn.classList.toggle("on", FP.on); btn.setAttribute("aria-pressed", String(FP.on));
+    if (!FP.on) { FP.vt0 = FP.vt1 = null; if (XH && XH.src === "fp") XH = null; }
+    requestAnimationFrame(function () { if (S) renderAll(); });
+  }
+  FP.on = loadPref("iw.fx.split", "1") === "1";
+  setSplitPct(parseFloat(loadPref("iw.fx.splitPct", "50")) || 50);
+  applySplit();
+
+  $("fxSplitBtn").addEventListener("click", function () { FP.on = !FP.on; savePref("iw.fx.split", FP.on ? "1" : "0"); applySplit(); });
+  dividerEl.addEventListener("pointerdown", function (e) {
+    dividerEl.setPointerCapture(e.pointerId); dividerEl.classList.add("dragging");
+  });
+  dividerEl.addEventListener("pointermove", function (e) {
+    if (!dividerEl.classList.contains("dragging")) return;
+    var r = panesEl.getBoundingClientRect();
+    setSplitPct((e.clientX - r.left) / r.width * 100);
+  });
+  function endDivider() { if (!dividerEl.classList.contains("dragging")) return; dividerEl.classList.remove("dragging"); savePref("iw.fx.splitPct", FP.pct); }
+  dividerEl.addEventListener("pointerup", endDivider);
+  dividerEl.addEventListener("pointercancel", endDivider);
+  dividerEl.addEventListener("dblclick", function () { setSplitPct(50); savePref("iw.fx.splitPct", 50); });
+  dividerEl.addEventListener("keydown", function (e) {
+    var step = e.key === "ArrowLeft" ? -2 : e.key === "ArrowRight" ? 2 : 0;
+    if (e.key === "Home") { e.preventDefault(); setSplitPct(50); savePref("iw.fx.splitPct", 50); return; }
+    if (!step) return;
+    e.preventDefault(); setSplitPct(FP.pct + step); savePref("iw.fx.splitPct", FP.pct);
+  });
+
+  /* ---------- Tool bar: drawing tools + footprint toggles ---------- */
+  function setTool(name) {
+    TOOL = name;
+    Array.prototype.forEach.call(document.querySelectorAll("#fxTool button"), function (b) { b.classList.toggle("on", b.getAttribute("data-tool") === name); });
+    chartCv.style.cursor = name === "cursor" ? "crosshair" : "cell";
+  }
+  $("fxTool").addEventListener("click", function (e) {
+    var b = e.target.closest("button[data-tool]"); if (!b) return;
+    setTool(b.getAttribute("data-tool"));
+  });
+  function clearDrawings() { SR = { ES: [], NQ: [] }; BOX = null; delete $("rkEntry").dataset.manual; boxDrag = null; }
+  $("fxClearDraw").addEventListener("click", function () { clearDrawings(); renderAll(); });
+  [["fxFpVwap", "vwap"], ["fxFpImb", "imb"]].forEach(function (pair) {
+    $(pair[0]).addEventListener("click", function () {
+      FP[pair[1]] = !FP[pair[1]]; this.classList.toggle("on", FP[pair[1]]); this.setAttribute("aria-pressed", String(FP[pair[1]]));
+      scheduleDraw();
+    });
+  });
+  $("fxFpLive").addEventListener("click", function () { fpLive(); scheduleDraw(); });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && TOOL !== "cursor" && root.classList.contains("active")) setTool("cursor");
+  });
+
+  function showFxToast(msg) {
+    var stack = document.getElementById("toastStack"); if (!stack) return;
+    var t = document.createElement("div"), s = document.createElement("span");
+    t.className = "toast"; s.textContent = msg; t.appendChild(s); stack.appendChild(t);
+    setTimeout(function () { t.classList.add("leaving"); setTimeout(function () { t.remove(); }, 240); }, 2200);
+  }
 
   /* ---------- NQ/ES ratio mini-chart ---------- */
   var ratioCv = $("fxRatio"), ratioHover = null;
@@ -3575,13 +4380,10 @@
   }).join("");
   function num(id) { var v = parseFloat($(id).value); return isFinite(v) ? v : 0; }
 
-  function renderRisk() {
+  // Pure read of the risk inputs → sizing model. Shared by the risk panel and the chart's position box.
+  function riskModel() {
     var sym = $("rkSym").value, sp = SPEC[sym];
-    Array.prototype.forEach.call(document.querySelectorAll("#fxSpecTbl tr"), function (tr) { tr.classList.toggle("on", tr.getAttribute("data-k") === sym); });
-    var lastPx = rt(sp.base === "ES" ? S.es : S.nq), entryEl = $("rkEntry");
-    if (!entryEl.dataset.manual && document.activeElement !== entryEl) entryEl.value = lastPx.toFixed(2);
-    var entry = parseFloat(entryEl.value); if (!isFinite(entry)) entry = lastPx;
-
+    var lastPx = rt(sp.base === "ES" ? S.es : S.nq), entry = parseFloat($("rkEntry").value); if (!isFinite(entry)) entry = lastPx;
     var side = +$("rkSide").value, unit = $("rkUnit").value, stopIn = Math.max(0, num("rkStop"));
     var stopPts = rt(unit === "ticks" ? stopIn * TICK : stopIn), stopTicks = stopPts / TICK;
     var slip = Math.max(0, num("rkSlip")), comm = Math.max(0, num("rkComm")), rr = Math.max(0, num("rkRR"));
@@ -3595,7 +4397,21 @@
     var room = Math.min(dllRoom, ddRoom), binding = dllRoom <= ddRoom ? "Daily loss limit" : "Trailing drawdown";
     var maxCt = stopTicks > 0 && riskCt > 0 ? Math.floor(room / riskCt + 1e-9) : 0;
     var recCt = stopTicks > 0 ? Math.min(maxCt, Math.floor(room * pct / 100 / riskCt + 1e-9)) : 0;
-    var stopPx = entry - side * stopPts, tgtPx = entry + side * stopPts * rr;
+    return { sym: sym, sp: sp, side: side, entry: entry, stopPts: stopPts, stopTicks: stopTicks, slip: slip, comm: comm, rr: rr, pct: pct,
+             riskCt: riskCt, dllRoom: dllRoom, floorBal: floorBal, ddRoom: ddRoom, room: room, binding: binding, maxCt: maxCt, recCt: recCt,
+             stopPx: entry - side * stopPts, tgtPx: entry + side * stopPts * rr };
+  }
+
+  function renderRisk() {
+    var sym = $("rkSym").value, sp = SPEC[sym];
+    Array.prototype.forEach.call(document.querySelectorAll("#fxSpecTbl tr"), function (tr) { tr.classList.toggle("on", tr.getAttribute("data-k") === sym); });
+    var lastPx = rt(sp.base === "ES" ? S.es : S.nq), entryEl = $("rkEntry");
+    if (!entryEl.dataset.manual && document.activeElement !== entryEl) entryEl.value = lastPx.toFixed(2);
+
+    var m = riskModel();
+    var stopPts = m.stopPts, stopTicks = m.stopTicks, slip = m.slip, comm = m.comm, rr = m.rr, pct = m.pct;
+    var riskCt = m.riskCt, dllRoom = m.dllRoom, floorBal = m.floorBal, ddRoom = m.ddRoom, room = m.room, binding = m.binding;
+    var maxCt = m.maxCt, recCt = m.recCt, stopPx = m.stopPx, tgtPx = m.tgtPx;
     var reward = recCt * (stopPts * rr * sp.pv - comm);
     var used = room > 0 ? recCt * riskCt / room * 100 : 0;
 
