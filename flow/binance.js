@@ -20,14 +20,12 @@
   });
   FL.isCrypto = function (symbol) { return FL.CRYPTO.indexOf(symbol) >= 0; };
 
-  var HOSTS = { trades: "wss://fstream.binance.com/market/stream?streams=", depth: "wss://fstream.binance.com/public/stream?streams=" };
-  var REST = "https://fapi.binance.com/fapi/v1/aggTrades?limit=1000&symbol=";
-  var STALE_MS = 15000, RECONNECT_MIN = 1000, RECONNECT_MAX = 30000, BACKFILL_WAIT_MS = 4000;
   var B = (FL.binance = {});
+  var HOSTS = { trades: "wss://fstream.binance.com/market/stream?streams=", depth: "wss://fstream.binance.com/public/stream?streams=" };
 
   function aggTrade(d) { return { ts: Number(d.T), price: Number(d.p), size: Number(d.q), side: d.m ? "sell" : "buy", id: d.a }; }
 
-  /* Returns { trades: [], book: null | {bids, asks, ts} } for one stream message (combined-stream envelope or bare payload). */
+  /* Returns { trades: [], book: null | {bids, asks, ts} } for one stream message. (Kept for tests and diagnostics; the live connection below uses Order Flow's own code.) */
   B.normalize = function (msg) {
     var d = msg && msg.data ? msg.data : msg, out = { trades: [], book: null };
     if (!d || typeof d !== "object") return out;
@@ -42,67 +40,24 @@
     return { trades: HOSTS.trades + s + "@aggTrade", depth: HOSTS.depth + s + "@depth20@100ms" };
   };
 
-  /* h: { onTrade(t), onBook(b), onStatus({ state, text }), onNotice(text) }. Returns { stop() }. */
+  /* The live connection IS the Order Flow view's feed (OF.feeds.WebSocketFeed with its Binance provider): the same sockets, the same
+   * reconnect and stale watchdog, the same history backfill. Flow Desk only translates its events into the shared hub.
+   * h: { onTrade(t), onBook(b), onStatus({ state, text }), onNotice(text) }. Returns { stop() }. */
   B.connect = function (symbol, h) {
-    var urls = B.streamUrls(symbol);
-    if (!urls) { h.onStatus({ state: "disconnected", text: "That contract is not a Binance perpetual" }); return { stop: function () {} }; }
-    if (typeof WebSocket === "undefined") { h.onStatus({ state: "disconnected", text: "This browser has no WebSocket support" }); return { stop: function () {} }; }
-    var stopped = false, socks = {}, open = 0, retry = 0, timer = null, staleTimer = null, lastMsg = 0, lastId = null, buffer = [], cycle = 0;
-
-    function deliver(t) {
-      if (t.id != null && lastId != null && t.id <= lastId) return;
-      if (t.id != null) lastId = t.id;
-      h.onTrade(t);
-    }
-    function onMessage(ev) {
-      var m; try { m = JSON.parse(ev.data); } catch (e) { return; }
-      lastMsg = Date.now();
-      var n = B.normalize(m);
-      n.trades.forEach(function (t) { if (buffer) buffer.push(t); else deliver(t); });
-      if (n.book) h.onBook(n.book);
-      if (n.trades.length || n.book) h.onStatus({ state: "live", text: "Live: Binance Futures " + symbol });
-    }
-    function openSock(kind) {
-      var ws = new WebSocket(urls[kind]);
-      socks[kind] = ws;
-      ws.onopen = function () { if (stopped || socks[kind] !== ws) return; open++; if (open === 2) { retry = 0; startBackfill(); } };
-      ws.onmessage = onMessage;
-      ws.onerror = function () { /* the close handler reports it */ };
-      ws.onclose = function () { if (stopped || socks[kind] !== ws) return; open = Math.max(0, open - 1); dropAndRetry(); };
-    }
-    function closeAll() { Object.keys(socks).forEach(function (k) { var w = socks[k]; socks[k] = null; if (w) { w.onclose = w.onmessage = w.onerror = w.onopen = null; try { w.close(); } catch (e) { /* already closed */ } } }); open = 0; }
-    function dropAndRetry() {
-      if (timer) return;
-      closeAll(); cycle++;
-      var delay = Math.min(RECONNECT_MAX, RECONNECT_MIN * Math.pow(2, retry++)) + Math.floor(Math.random() * 300);
-      h.onStatus({ state: "connecting", text: "Reconnecting in " + Math.ceil(delay / 1000) + "s" + (retry >= 3 ? ". Binance Futures may be blocked or offline on this network; Simulated still works." : "") });
-      timer = setTimeout(function () { timer = null; if (!stopped) connect(); }, delay);
-    }
-    function connect() { h.onStatus({ state: "connecting", text: "Connecting to Binance Futures…" }); buffer = []; openSock("trades"); openSock("depth"); }
-
-    /* History first (so bars and the tape are not empty), then live; ids below the last backfilled id are dropped, which also closes the gap after a reconnect. */
-    function startBackfill() {
-      var my = ++cycle, done = false, to;
-      function finish(rows, note) {
-        if (done || my !== cycle || stopped) return; done = true; clearTimeout(to);
-        var held = buffer || []; buffer = null;
-        (rows || []).forEach(function (d) { deliver(aggTrade(d)); });
-        held.forEach(deliver);
-        if (note) h.onNotice(note);
-      }
-      to = setTimeout(function () { finish([], "History backfill timed out; starting from now"); }, BACKFILL_WAIT_MS);
-      var q = lastId != null ? "&fromId=" + (lastId + 1) : "";
-      fetch(REST + encodeURIComponent(symbol) + q).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); }).then(function (rows) {
-        if (!Array.isArray(rows)) throw new Error("unexpected reply");
-        finish(rows, rows.length ? "Loaded the last " + rows.length + " trades from Binance (about " + Math.max(1, Math.round((rows[rows.length - 1].T - rows[0].T) / 1000)) + " s of history)" : "");
-      }).catch(function (e) { finish([], "History backfill unavailable (" + (e && e.message ? e.message : "error") + "); starting from now"); });
-    }
-
-    staleTimer = setInterval(function () {
-      if (stopped || !lastMsg || open < 2) return;
-      if (Date.now() - lastMsg > STALE_MS) { h.onStatus({ state: "stale", text: "No data from Binance for " + Math.round((Date.now() - lastMsg) / 1000) + " s" }); }
-    }, 5000);
-    connect();
-    return { stop: function () { stopped = true; clearTimeout(timer); timer = null; clearInterval(staleTimer); closeAll(); } };
+    var OF = g.OF, provider = OF && OF.feeds && OF.feeds.providers && OF.feeds.providers.binance;
+    if (!provider || !OF.feeds.WebSocketFeed) { h.onStatus({ state: "disconnected", text: "The Order Flow feed code did not load" }); return { stop: function () {} }; }
+    if (!provider.supports(symbol) && !FL.isCrypto(symbol)) { h.onStatus({ state: "disconnected", text: "That contract is not a Binance perpetual" }); return { stop: function () {} }; }
+    var feed = new OF.feeds.WebSocketFeed({ config: OF.config, provider: provider }), got = false;
+    feed.on("trade", function (e) { if (!got) { got = true; h.onStatus({ state: "live", text: "Live: Binance Futures " + symbol }); } h.onTrade({ ts: e.ts, price: e.price, size: e.size, side: e.side, id: e.id }); });
+    feed.on("book", function (e) { h.onBook({ bids: e.bids, asks: e.asks }); });
+    feed.on("status", function (st) {
+      if (st.state === "open") h.onStatus({ state: got ? "live" : "waiting", text: got ? "Live: Binance Futures " + symbol : "Connected to Binance, waiting for trades" });
+      else if (st.state === "connecting") { got = false; h.onStatus({ state: "connecting", text: st.text }); }
+      else if (st.state === "error") h.onStatus({ state: "disconnected", text: st.text });
+      else h.onStatus({ state: "connecting", text: st.text + ", reconnecting" });
+    });
+    feed.on("notice", function (t) { h.onNotice(t); });
+    feed.start(symbol);
+    return { stop: function () { feed.stop(); } };
   };
 })(globalThis);

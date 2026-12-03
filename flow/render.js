@@ -83,6 +83,7 @@
   function drawHeatmap(canvas, hub, pal, opts) {
     var s = setup(canvas), ctx = s.ctx, w = s.w, h = s.h, st = hub.mod.liq, cols = st.cols;
     if (!hub.caps.book) { msg(ctx, w, h, pal, "No order book data", "This source sends trades only. The heatmap needs depth (the relay sends 10 levels)."); return null; }
+    if (hub.lastTick == null || hub.last == null) { msg(ctx, w, h, pal, "Waiting for the first trade", "The heatmap centres on the last traded price."); return null; }
     if (cols.length < 2) { msg(ctx, w, h, pal, "Collecting book history", "Columns are added every half second."); return null; }
     var span = (opts && opts.span) || 28, centerTick = hub.lastTick, top = centerTick + span, bottom = centerTick - span, rowH = (h - 24) / (top - bottom + 1), plotW = w - AXIS - 70, cw = Math.max(2, plotW / Math.min(cols.length, 480));
     var vis = cols.slice(-Math.floor(plotW / cw)), x0 = AXIS + plotW - vis.length * cw, max = Math.max(1, st.max * 0.9), large = hub.cfg.liq.large;
