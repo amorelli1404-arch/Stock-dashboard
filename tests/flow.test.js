@@ -513,3 +513,14 @@ test("Binance stream urls are fixed hosts and only for the supported crypto symb
   assert.equal(FL.binance.streamUrls("btcusdt&x=1"), null);
   assert.ok(FD.SYMBOLS.BTCUSDT.hidden && !FL.SYMBOLS.includes("BTCUSDT"));
 });
+
+test("Binance markets mirror the Order Flow symbol table, including the index and commodity trackers", () => {
+  for (const k of ["BTCUSDT", "ETHUSDT", "SPYUSDT", "QQQUSDT", "XAUUSDT", "CLUSDT"]) {
+    assert.ok(FL.isCrypto(k), k);
+    assert.ok(FL.binance.streamUrls(k).trades.endsWith(k.toLowerCase() + "@aggTrade"));
+  }
+  const q = FD.SYMBOLS.QQQUSDT;
+  assert.equal(q.tick, 0.01); assert.ok(q.big > 0 && q.rest === 40 && q.hidden);
+  const h = FL.createHub("QQQUSDT", { mode: "live" });
+  assert.ok(FL.trade(h, { price: 671.89, size: 20.11, side: "sell", ts: T0, id: 1 }));
+});

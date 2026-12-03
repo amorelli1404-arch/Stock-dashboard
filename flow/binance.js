@@ -7,10 +7,17 @@
   var FL = g.FL, FD = g.FD;
   if (!FL || !FD) return;
 
-  /* Crypto perpetuals reuse the futures engine; sizes are in coins. They are hidden from the CME-only Futures Desk. */
-  FD.SYMBOLS.BTCUSDT = { name: "Bitcoin perpetual (Binance)", tick: 0.1, tickValue: 0.1, base: 98000, avgSize: 0.03, big: 2, imbMin: 1.5, rest: 15, depthMult: 1, hidden: true, crypto: true, sizeDec: 3 };
-  FD.SYMBOLS.ETHUSDT = { name: "Ether perpetual (Binance)", tick: 0.01, tickValue: 0.01, base: 3400, avgSize: 0.4, big: 30, imbMin: 10, rest: 200, depthMult: 1, hidden: true, crypto: true, sizeDec: 2 };
-  FL.CRYPTO = ["BTCUSDT", "ETHUSDT"];
+  /* Binance USDT-margined perpetuals: crypto plus the "TradFi" trackers (SPY, QQQ, gold, oil, ...). They track the underlying and are
+   * not CME contracts. Sizes and tick values come from the Order Flow view's own symbol table so both screens agree; sizes are in
+   * coins/shares. They reuse the futures engine and are hidden from the CME-only Futures Desk. */
+  FL.CRYPTO = [];
+  var OFS = (g.OF && g.OF.config && g.OF.config.symbols) || {};
+  Object.keys(OFS).forEach(function (k) {
+    var o = OFS[k];
+    if (!/USDT$/.test(k)) return;
+    FD.SYMBOLS[k] = { name: o.name, tick: o.tick, tickValue: o.tickValue, base: o.base, avgSize: o.avgTrade, big: Math.max(o.sizeStep || 0.001, Math.round(o.wallMin / 6 * 1000) / 1000), imbMin: o.imbMin, rest: o.wallMin, depthMult: 1, hidden: true, crypto: true, sizeDec: o.sizeDec };
+    FL.CRYPTO.push(k);
+  });
   FL.isCrypto = function (symbol) { return FL.CRYPTO.indexOf(symbol) >= 0; };
 
   var HOSTS = { trades: "wss://fstream.binance.com/market/stream?streams=", depth: "wss://fstream.binance.com/public/stream?streams=" };
@@ -38,7 +45,7 @@
   /* h: { onTrade(t), onBook(b), onStatus({ state, text }), onNotice(text) }. Returns { stop() }. */
   B.connect = function (symbol, h) {
     var urls = B.streamUrls(symbol);
-    if (!urls) { h.onStatus({ state: "disconnected", text: "Binance Futures only supplies BTCUSDT and ETHUSDT" }); return { stop: function () {} }; }
+    if (!urls) { h.onStatus({ state: "disconnected", text: "That contract is not a Binance perpetual" }); return { stop: function () {} }; }
     if (typeof WebSocket === "undefined") { h.onStatus({ state: "disconnected", text: "This browser has no WebSocket support" }); return { stop: function () {} }; }
     var stopped = false, socks = {}, open = 0, retry = 0, timer = null, staleTimer = null, lastMsg = 0, lastId = null, buffer = [], cycle = 0;
 

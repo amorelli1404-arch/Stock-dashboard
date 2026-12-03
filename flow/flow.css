@@ -24,7 +24,7 @@
 .fl-group, .fl-field { display: flex; flex-direction: column; gap: 3px; }
 .fl-ctl .fl-group { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 6px; }
 .fl-flabel { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--fd-faint); }
-.fl-seg { display: inline-flex; gap: 1px; padding: 1px; background: var(--fd-bg); border: 1px solid var(--fd-line); }
+.fl-seg { display: inline-flex; flex-wrap: wrap; max-width: 100%; gap: 1px; padding: 1px; background: var(--fd-bg); border: 1px solid var(--fd-line); }
 .fl-seg button { border: none; background: none; color: var(--fd-muted); font: inherit; font-size: 0.72rem; font-weight: 600; padding: 4px 9px; cursor: pointer; white-space: nowrap; }
 .fl-seg button:hover { color: var(--fd-text); } .fl-seg button.active { background: var(--fd-accent); color: #000; }
 .fl input[type="number"], .fl input[type="text"], .fl select { background: var(--fd-panel); color: var(--fd-text); border: 1px solid var(--fd-line); padding: 4px 6px; font-size: 0.76rem; width: 96px; min-height: 26px; }
