@@ -286,3 +286,10 @@ One **Flow Desk** tab in the sidebar holding six analysis modules, all fed by **
 - **Live data requirement:** a Databento CME Globex MDP 3.0 licence through the local relay. Without it use Simulated or Replay.
 - **Limits:** previous-session profile levels come from data actually received, or from reduced-density simulated history labelled SIM. Sweep detection relies on exchange timestamps. The relay's Databento code path has not been exercised against a live account.
 - **Tests:** `node --test tests/` (includes `tests/flow.test.js`). No new dependencies; deploy is the same static GitHub Pages upload.
+
+### Turning on live CME data (MES, MNQ, ES, NQ)
+
+1. Get a Databento account with a live **CME Globex MDP 3.0** data license (paid, from databento.com), and create an API key.
+2. `pip install databento websockets`, then copy `relay/.env.example` to `relay/.env` and put your key in it. The key stays on your computer and never reaches the browser.
+3. Run `python relay/databento_relay.py` (add `--record session.ndjson` to save the session for replay). `--mock` serves clearly labelled synthetic data to test the connection without a key.
+4. In Flow Desk choose **Live CME relay**, enter `ws://127.0.0.1:8765/stream` and press Connect. The hosted site is allowed by `ALLOWED_ORIGINS` in `relay/.env`.
