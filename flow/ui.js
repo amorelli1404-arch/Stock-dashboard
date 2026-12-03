@@ -24,7 +24,7 @@
   function load() {
     var s = {};
     try { s = JSON.parse(localStorage.getItem(STORE)) || {}; } catch (e) { s = {}; }
-    var out = { symbol: "MNQ", source: "sim", relayUrl: "", cvdTf: "1m", tapeRows: 50, tapeMin: 0, histDays: 5, cfg: {} };
+    var out = { symbol: "MNQ", source: "sim", relayUrl: "", cvdTf: "1m", tapeRows: 50, tapeMin: 0, histDays: 5, hide: [], cfg: {} };
     if (FL.SYMBOLS.indexOf(s.symbol) >= 0) out.symbol = s.symbol;
     if (s.source === "relay") out.source = "relay";
     if (typeof s.relayUrl === "string" && s.relayUrl.length < 300) out.relayUrl = s.relayUrl;
@@ -32,6 +32,7 @@
     if ([25, 50, 100, 200].indexOf(s.tapeRows) >= 0) out.tapeRows = s.tapeRows;
     if (Number(s.tapeMin) >= 0) out.tapeMin = Number(s.tapeMin);
     if ([5, 10, 21].indexOf(s.histDays) >= 0) out.histDays = s.histDays;
+    if (Array.isArray(s.hide)) out.hide = s.hide.filter(function (x) { return ["abs", "liq", "cvd", "tape", "prof", "mtf"].indexOf(x) >= 0; });
     if (s.cfg && typeof s.cfg === "object") out.cfg = s.cfg;
     if (!out.relayUrl) { try { var f = JSON.parse(localStorage.getItem(FUT_STORE)) || {}; if (typeof f.relayUrl === "string" && FD.validRelayUrl(f.relayUrl)) out.relayUrl = f.relayUrl; } catch (e) { /* none */ } }
     return out;
@@ -405,14 +406,25 @@
 
   function buildCombined(r) {
     var ctrls = [];
-    r.body.classList.add("fl-all");
+    var bar = h("div", "fl-modbar"), grid = h("div", "fl-all"), live = {};
+    add(bar, h("span", "fl-flabel", "Modules"));
     MODS.filter(function (x) { return !x.combined; }).forEach(function (x) {
-      var cell = h("section", "fl-cell"), head = h("div", "fl-cellhead"), inner = h("div", "fl-cellbody");
+      var cell = h("section", "fl-cell"), head = h("div", "fl-cellhead"), inner = h("div", "fl-cellbody"), short = x.title.split(" ")[0];
       cell.setAttribute("aria-label", x.title);
-      add(head, h("h2", "", x.title), fsButton(cell, x.title)); add(cell, head, inner); add(r.body, cell);
-      ctrls.push(FL.ui.mods[x.id](app, inner));
+      add(head, h("h2", "", x.title), fsButton(cell, x.title)); add(cell, head, inner); add(grid, cell);
+      var ctrl = FL.ui.mods[x.id](app, inner), on = app.s.hide.indexOf(x.id) < 0;
+      live[x.id] = on; cell.hidden = !on; ctrls.push({ id: x.id, c: ctrl });
+      var chk = K.check(short, on, function (v) {
+        live[x.id] = v; cell.hidden = !v;
+        app.s.hide = Object.keys(live).filter(function (k) { return !live[k]; }); app.save();
+      }, "Show or hide " + x.title);
+      add(bar, chk.el);
     });
-    return { update: function (hub, now) { ctrls.forEach(function (c) { c.update(hub, now); }); }, draw: function (hub, pal) { ctrls.forEach(function (c) { c.draw(hub, pal); }); } };
+    add(r.body, bar, grid);
+    return {
+      update: function (hub, now) { ctrls.forEach(function (o) { if (live[o.id]) o.c.update(hub, now); }); },
+      draw: function (hub, pal) { ctrls.forEach(function (o) { if (live[o.id]) o.c.draw(hub, pal); }); }
+    };
   }
 
   function ensureBuilt(m) {

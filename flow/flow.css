@@ -107,14 +107,14 @@
 @media (max-width: 760px) { .fl-g-quad { grid-template-columns: minmax(0, 1fr); } .fl-url { width: 100% !important; } .fl-cv-ladder, .fl-cv-heat, .fl-cv-cvd { height: 340px; } .fl-cv-prof { height: 460px; } .fl { padding: 8px; } }
 
 /* Combined Flow Desk: modules in a 2-column grid, each cell scrolls on its own. */
-.fl-body.fl-all { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: start; }
+.fl-all { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: start; }
 .fl-cell { background: var(--fd-bg); border: 1px solid var(--fd-line); min-width: 0; display: flex; flex-direction: column; }
 .fl-cellhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 10px; background: var(--fd-panel); border-bottom: 1px solid var(--fd-line); }
 .fl-cellhead h2 { margin: 0; font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--fd-accent); }
 .fl-cellbody { padding: 8px; overflow: auto; max-height: 640px; }
 .fl-all .fl-g-main, .fl-all .fl-g-quad { grid-template-columns: minmax(0, 1fr); }
 .fl-all .fl-cv-ladder { height: 320px; } .fl-all .fl-cv-heat { height: 340px; } .fl-all .fl-cv-cvd { height: 340px; } .fl-all .fl-cv-prof { height: 420px; } .fl-all .fl-cv-fp { height: 220px; }
-@media (max-width: 1100px) { .fl-body.fl-all { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1100px) { .fl-all { grid-template-columns: minmax(0, 1fr); } }
 .fl-status .fl-fs { margin-left: auto; }
 
 /* Full screen: the element fills the display on a black background and scrolls; charts grow to use the room. */
@@ -131,3 +131,6 @@
 
 /* The page's entrance animation leaves a transform on the section, which would trap position: fixed (full screen) inside it. */
 .view.fl { animation: none; }
+
+.fl-modbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 4px 0 8px; }
+.fl-cell[hidden] { display: none; }
