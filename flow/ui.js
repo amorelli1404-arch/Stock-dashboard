@@ -24,9 +24,12 @@
   function load() {
     var s = {};
     try { s = JSON.parse(localStorage.getItem(STORE)) || {}; } catch (e) { s = {}; }
-    var out = { symbol: "MNQ", source: "sim", relayUrl: "", cvdTf: "1m", tapeRows: 50, tapeMin: 0, histDays: 5, hide: [], cfg: {} };
+    var out = { symbol: "BTCUSDT", source: "binance", relayUrl: "", cvdTf: "1m", tapeRows: 50, tapeMin: 0, histDays: 5, hide: [], cfg: {} };
     if (FL.SYMBOLS.concat(FL.CRYPTO).indexOf(s.symbol) >= 0) out.symbol = s.symbol;
-    if (s.source === "relay" || s.source === "binance") out.source = s.source;
+    /* Settings saved before live Binance existed (no ver) default to live once; after that the user's own choice is kept. */
+    if (s.ver === 2 && (s.source === "sim" || s.source === "relay" || s.source === "binance")) out.source = s.source;
+    else if (s.ver !== 2 && s.source === "relay") out.source = "relay";
+    out.ver = 2;
     if (typeof s.relayUrl === "string" && s.relayUrl.length < 300) out.relayUrl = s.relayUrl;
     if (FL.CVD_TFS.indexOf(s.cvdTf) >= 0) out.cvdTf = s.cvdTf;
     if ([25, 50, 100, 200].indexOf(s.tapeRows) >= 0) out.tapeRows = s.tapeRows;

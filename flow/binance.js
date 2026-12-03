@@ -75,7 +75,7 @@
       if (timer) return;
       closeAll(); cycle++;
       var delay = Math.min(RECONNECT_MAX, RECONNECT_MIN * Math.pow(2, retry++)) + Math.floor(Math.random() * 300);
-      h.onStatus({ state: "connecting", text: "Reconnecting in " + Math.ceil(delay / 1000) + "s" });
+      h.onStatus({ state: "connecting", text: "Reconnecting in " + Math.ceil(delay / 1000) + "s" + (retry >= 3 ? ". Binance Futures may be blocked or offline on this network; Simulated still works." : "") });
       timer = setTimeout(function () { timer = null; if (!stopped) connect(); }, delay);
     }
     function connect() { h.onStatus({ state: "connecting", text: "Connecting to Binance Futures…" }); buffer = []; openSock("trades"); openSock("depth"); }
