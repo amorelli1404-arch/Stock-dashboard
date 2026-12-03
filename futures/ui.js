@@ -18,7 +18,7 @@
     var s = {};
     try { s = JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch (e) { s = {}; }
     var out = Object.assign({}, DEFAULTS);
-    if (FD.SYMBOLS[s.symbol]) out.symbol = s.symbol;
+    if (FD.SYMBOLS[s.symbol] && !FD.SYMBOLS[s.symbol].hidden) out.symbol = s.symbol;
     if (FD.INTERVALS.some(function (i) { return i.ms === s.interval; })) out.interval = s.interval;
     if (FD.IMBALANCE_RATIOS.indexOf(s.ratio) >= 0) out.ratio = s.ratio;
     if (Number(s.big) > 0) out.big = Number(s.big);
@@ -110,7 +110,7 @@
 
   function syncControls() {
     var s = app.s;
-    seg("fdSym", Object.keys(FD.SYMBOLS).map(function (k) { return { label: k, value: k }; }), s.symbol, function (v) { s.symbol = v; s.big = null; save(); start(); });
+    seg("fdSym", Object.keys(FD.SYMBOLS).filter(function (k) { return !FD.SYMBOLS[k].hidden; }).map(function (k) { return { label: k, value: k }; }), s.symbol, function (v) { s.symbol = v; s.big = null; save(); start(); });
     seg("fdInterval", FD.INTERVALS.map(function (i) { return { label: i.label, value: i.ms }; }), s.interval, function (v) { s.interval = v; save(); start(); });
     seg("fdSource", [{ label: "Simulator", value: "sim" }, { label: "Relay", value: "relay" }], s.source, function (v) { s.source = v; save(); start(); });
     seg("fdSpeed", [1, 5, 20].map(function (x) { return { label: x + "x", value: x }; }), s.speed, function (v) { s.speed = v; save(); app.feed.setSpeed(v); syncControls(); });

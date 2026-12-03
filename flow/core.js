@@ -205,6 +205,9 @@
 
   /* Rolling helpers shared by modules. */
   FL.clamp = function (x, lo, hi) { return x < lo ? lo : x > hi ? hi : x; };
+  /* Sizes: whole contracts for CME futures, a few decimals for coins, never float noise like 0.30000000000000004. */
+  FL.sz = function (hub, v) { var d = (hub && hub.sym && hub.sym.sizeDec) || 0; return Number(v).toLocaleString("en-US", { maximumFractionDigits: d }); };
+  FL.szs = function (hub, v) { return (v > 0 ? "+" : "") + FL.sz(hub, v); };
   FL.fmtPx = function (hub, tick) { return (tick * hub.tick).toFixed(2); };
   FL.dollars = function (hub, ticks) { return ticks * hub.sym.tickValue; };
 })(globalThis);

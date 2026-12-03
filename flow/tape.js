@@ -38,7 +38,7 @@
     st.group = null;
     if (!gp || gp.ticks.size < cfg.sweepLevels || gp.vol < cfg.sweepMin) return;
     var arr = Array.from(gp.ticks), lo = Math.min.apply(null, arr), hi = Math.max.apply(null, arr);
-    push(hub, st, "sweep", gp.side, gp.side === "buy" ? hi : lo, "Aggressive " + gp.side + " sweep: " + gp.vol + " contracts through " + gp.ticks.size + " levels, " + FL.fmtPx(hub, lo) + " to " + FL.fmtPx(hub, hi), { size: gp.vol, levels: gp.ticks.size }, true);
+    push(hub, st, "sweep", gp.side, gp.side === "buy" ? hi : lo, "Aggressive " + gp.side + " sweep: " + FL.sz(hub, gp.vol) + " contracts through " + gp.ticks.size + " levels, " + FL.fmtPx(hub, lo) + " to " + FL.fmtPx(hub, hi), { size: gp.vol, levels: gp.ticks.size }, true);
   }
 
   function groupTrade(hub, st, t) {
@@ -62,7 +62,7 @@
       st.bigRun.push({ ts: t.ts, side: t.side, size: t.size });
       if (st.bigRun.length >= 3 && cooled(st, "consecutive" + t.side, t.ts, COOL.consecutive)) {
         var tot = st.bigRun.reduce(function (s, x) { return s + x.size; }, 0);
-        push(hub, st, "consecutive", t.side, t.tick, st.bigRun.length + " consecutive large " + t.side + " prints within 5 s (" + tot + " contracts)", { size: tot }, true);
+        push(hub, st, "consecutive", t.side, t.tick, st.bigRun.length + " consecutive large " + t.side + " prints within 5 s (" + FL.sz(hub, tot) + " contracts)", { size: tot }, true);
       }
     }
 
@@ -71,17 +71,17 @@
 
     if (s5.v >= cfg.burstMin && s5.v >= 3 * base && Math.abs(side5) >= 0.4) {
       var bs = side5 > 0 ? "buy" : "sell";
-      if (cooled(st, "burst" + bs, t.ts, COOL.burst)) push(hub, st, "burst", bs, t.tick, "Aggressive " + bs + "ing burst: " + s5.v + " contracts in 5 s, " + (s5.v / base).toFixed(1) + "x the recent 5 s average", { size: s5.v }, true);
+      if (cooled(st, "burst" + bs, t.ts, COOL.burst)) push(hub, st, "burst", bs, t.tick, "Aggressive " + bs + "ing burst: " + FL.sz(hub, s5.v) + " contracts in 5 s, " + (s5.v / base).toFixed(1) + "x the recent 5 s average", { size: s5.v }, true);
     }
     if (prior.v > 0 && s5.v >= cfg.burstMin * 0.6 && s5.v >= 1.6 * prior.v && Math.abs(side5) >= 0.3) {
       var as = side5 > 0 ? "buy" : "sell";
-      if (cooled(st, "accel" + as, t.ts, COOL.accel)) push(hub, st, "accel", as, t.tick, (as === "buy" ? "Buying" : "Selling") + " pressure accelerating: " + s5.v + " vs " + prior.v + " contracts in the previous 5 s", { size: s5.v }, false);
+      if (cooled(st, "accel" + as, t.ts, COOL.accel)) push(hub, st, "accel", as, t.tick, (as === "buy" ? "Buying" : "Selling") + " pressure accelerating: " + FL.sz(hub, s5.v) + " vs " + FL.sz(hub, prior.v) + " contracts in the previous 5 s", { size: s5.v }, false);
     }
     var pDir = prior.v ? (prior.b - prior.s) / prior.v : 0;
     if (prior.v >= cfg.burstMin && Math.abs(pDir) >= 0.4 && s5.v <= 0.5 * prior.v) {
       var ps = pDir > 0 ? "buy" : "sell", from = pDir > 0 ? firstTickIn(st, t.ts - 10000, t.ts - 5000) : firstTickIn(st, t.ts - 10000, t.ts - 5000);
       var moved = (t.tick - from) * (pDir > 0 ? 1 : -1);
-      if (moved >= 3 && cooled(st, "exhaust" + ps, t.ts, COOL.exhaust)) push(hub, st, "exhaust", ps, t.tick, "Momentum slowing after a " + ps + " run: volume fell from " + prior.v + " to " + s5.v + " contracts per 5 s. Possible exhaustion.", { size: s5.v }, true);
+      if (moved >= 3 && cooled(st, "exhaust" + ps, t.ts, COOL.exhaust)) push(hub, st, "exhaust", ps, t.tick, "Momentum slowing after a " + ps + " run: volume fell from " + FL.sz(hub, prior.v) + " to " + FL.sz(hub, s5.v) + " contracts per 5 s. Possible exhaustion.", { size: s5.v }, true);
     }
   }
 

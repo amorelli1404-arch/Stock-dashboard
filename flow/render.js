@@ -43,10 +43,10 @@
       ctx.font = (isLast ? "700 " : "") + "11px " + MONO; ctx.textAlign = "right";
       ctx.fillStyle = isLast ? pal.acc : pal.muted; ctx.fillText(px(hub, t), xs[0] + cols[0] - 6, y + 12);
       if (!r) continue;
-      ctx.fillStyle = pal.sell; ctx.fillText(String(r.s), xs[1] + cols[1] - 6, y + 12);
-      ctx.fillStyle = pal.buy; ctx.fillText(String(r.b), xs[2] + cols[2] - 6, y + 12);
-      ctx.fillStyle = r.delta >= 0 ? pal.buy : pal.sell; ctx.fillText((r.delta > 0 ? "+" : "") + r.delta, xs[3] + cols[3] - 6, y + 12);
-      ctx.fillStyle = pal.text; ctx.fillText(String(r.vol), xs[4] + cols[4] - 6, y + 12);
+      ctx.fillStyle = pal.sell; ctx.fillText(FL.sz(hub, r.s), xs[1] + cols[1] - 6, y + 12);
+      ctx.fillStyle = pal.buy; ctx.fillText(FL.sz(hub, r.b), xs[2] + cols[2] - 6, y + 12);
+      ctx.fillStyle = r.delta >= 0 ? pal.buy : pal.sell; ctx.fillText(FL.szs(hub, r.delta), xs[3] + cols[3] - 6, y + 12);
+      ctx.fillStyle = pal.text; ctx.fillText(FL.sz(hub, r.vol), xs[4] + cols[4] - 6, y + 12);
       var bw = barW * r.vol / maxVol;
       ctx.fillStyle = rgba(pal.sell, 0.55); ctx.fillRect(barX, y + 3, bw * (r.s / Math.max(1, r.vol)), rowH - 7);
       ctx.fillStyle = rgba(pal.buy, 0.55); ctx.fillRect(barX + bw * (r.s / Math.max(1, r.vol)), y + 3, bw * (r.b / Math.max(1, r.vol)), rowH - 7);
@@ -122,7 +122,7 @@
       if (r.tick > top || r.tick < bottom) return;
       var isBid = i < b.bids.length, y = Y(r.tick), l = bw * r.size / bmax;
       ctx.fillStyle = rgba(isBid ? pal.buy : pal.sell, r.size >= large ? 0.9 : 0.5); ctx.fillRect(bx, y + 1, l, Math.max(1, rowH - 2));
-      if (rowH >= 10) { ctx.fillStyle = pal.text; ctx.font = "9px " + MONO; ctx.textAlign = "left"; ctx.fillText(String(r.size), bx + 2, y + rowH - 2); }
+      if (rowH >= 10) { ctx.fillStyle = pal.text; ctx.font = "9px " + MONO; ctx.textAlign = "left"; ctx.fillText(FL.sz(hub, r.size), bx + 2, y + rowH - 2); }
     });
     var yl = Y(centerTick) + rowH / 2;
     ctx.strokeStyle = rgba(pal.text, 0.4); ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.moveTo(AXIS, yl); ctx.lineTo(AXIS + plotW, yl); ctx.stroke(); ctx.setLineDash([]);

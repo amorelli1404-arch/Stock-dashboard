@@ -2,7 +2,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
-for (const f of ["orderflow/config", "orderflow/analytics", "futures/engine", "futures/feed", "flow/core", "flow/absorption", "flow/liquidity", "flow/cvd", "flow/tape", "flow/profile", "flow/mtf", "flow/signals", "flow/replay"]) require("../" + f + ".js");
+for (const f of ["orderflow/config", "orderflow/analytics", "futures/engine", "futures/feed", "flow/core", "flow/absorption", "flow/liquidity", "flow/cvd", "flow/tape", "flow/profile", "flow/mtf", "flow/signals", "flow/replay", "flow/binance"]) require("../" + f + ".js");
 const FL = globalThis.FL, FD = globalThis.FD;
 
 const T0 = Date.UTC(2026, 10, 20, 15, 0, 0); // Fri 10:00 ET
@@ -488,4 +488,28 @@ test("replay hubs are labelled replay and do not re-record", () => {
   rp.seek(rp.end);
   assert.equal(rp.hub.mode, "replay");
   assert.equal(rp.hub.rec.ev.length, 0);
+});
+
+test("Binance messages normalise to venue-sided trades and depth, and crypto hubs work end to end", () => {
+  const n = FL.binance.normalize({ stream: "btcusdt@aggTrade", data: { e: "aggTrade", a: 77, p: "98000.10", q: "0.250", T: T0, m: true } });
+  assert.deepEqual(n.trades, [{ ts: T0, price: 98000.1, size: 0.25, side: "sell", id: 77 }], "buyer is maker => aggressor sold");
+  assert.equal(FL.binance.normalize({ data: { e: "aggTrade", a: 78, p: "1", q: "1", T: T0, m: false } }).trades[0].side, "buy");
+  const d = FL.binance.normalize({ data: { e: "depthUpdate", T: T0, b: [["98000.0", "3"]], a: [["98000.1", "2"]] } });
+  assert.equal(d.trades.length, 0); assert.deepEqual(d.book.bids, [["98000.0", "3"]]);
+  assert.deepEqual(FL.binance.normalize({ data: { e: "other" } }), { trades: [], book: null });
+  assert.deepEqual(FL.binance.normalize(null), { trades: [], book: null });
+  const h = FL.createHub("BTCUSDT", { mode: "live", sourceLabel: "Binance Futures" });
+  assert.ok(FL.trade(h, n.trades[0]));
+  assert.equal(FL.trade(h, n.trades[0]), null, "duplicate aggregate id is dropped");
+  assert.ok(FL.bookUpdate(h, { bids: d.book.bids, asks: d.book.asks, ts: T0 }));
+  assert.equal(h.stats.inferred, 0, "side comes from the venue");
+});
+
+test("Binance stream urls are fixed hosts and only for the supported crypto symbols", () => {
+  const u = FL.binance.streamUrls("BTCUSDT");
+  assert.match(u.trades, /^wss:\/\/fstream\.binance\.com\/market\/stream\?streams=btcusdt@aggTrade$/);
+  assert.match(u.depth, /^wss:\/\/fstream\.binance\.com\/public\/stream\?streams=btcusdt@depth20@100ms$/);
+  assert.equal(FL.binance.streamUrls("MNQ"), null);
+  assert.equal(FL.binance.streamUrls("btcusdt&x=1"), null);
+  assert.ok(FD.SYMBOLS.BTCUSDT.hidden && !FL.SYMBOLS.includes("BTCUSDT"));
 });

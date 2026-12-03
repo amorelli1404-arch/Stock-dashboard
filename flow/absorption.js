@@ -91,7 +91,7 @@
       if (intensity < cfg.minIntensity) return;
       var restingOk = rest != null && rest > 0, conf = confidence(hub, intensity, hasBook, restingOk);
       var ev = { kind: "absorption", ts: now, updated: now, tick: tick, price: tick * hub.tick, dir: dir, buyVol: c.b, sellVol: c.s, delta: delta, vol: vol, n: c.n, intensity: intensity, conf: conf, restingSize: rest,
-        evidence: [vol + " contracts at one price (min " + cfg.minVol + ")", c.n + " executions", Math.round(Math.max(buyShare, 1 - buyShare) * 100) + "% " + (dir === "SHORT" ? "buying" : "selling"), "price held within " + Math.abs(lastTick - firstTick) + " ticks"].concat(rest ? ["resting " + rest + " on the book"] : hasBook ? ["no resting size shown at the price"] : ["no book data: resting size unknown"]) };
+        evidence: [FL.sz(hub, vol) + " contracts at one price (min " + FL.sz(hub, cfg.minVol) + ")", c.n + " executions", Math.round(Math.max(buyShare, 1 - buyShare) * 100) + "% " + (dir === "SHORT" ? "buying" : "selling"), "price held within " + Math.abs(lastTick - firstTick) + " ticks"].concat(rest ? ["resting " + rest + " on the book"] : hasBook ? ["no resting size shown at the price"] : ["no book data: resting size unknown"]) };
       emit(hub, st, ev);
     });
     rows.sort(function (a, b) { return b.tick - a.tick; });

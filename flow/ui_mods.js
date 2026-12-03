@@ -37,7 +37,7 @@
         FL.abs.reversals(hub).slice(0, 3).forEach(function (r) { add(revEl, h("span", "fl-chip " + (r.dir === "LONG" ? "pos" : "neg"), "Reversal watch " + r.dir + " near " + FL.fmtPx(hub, r.tick) + " (" + r.conf + ")")); });
         hub.mod.abs.exhaust.forEach(function (x) { add(revEl, h("span", "fl-chip warn", (x.dir === "SHORT" ? "Buying" : "Selling") + " exhaustion building")); });
         tbl.set(hub.mod.abs.events.slice(0, 40).map(function (e) {
-          return { cls: e.dir === "LONG" ? "rowpos" : "rowneg", cells: [K.time(e.ts), FL.fmtPx(hub, e.tick), dirCell(e.dir, (e.kind === "exhaustion" ? "Exhaustion: " : "Absorption: ") + e.evidence.join("; ")), String(e.buyVol), String(e.sellVol), K.signed(e.delta), String(e.vol), e.kind === "exhaustion" ? "-" : String(e.n), String(e.intensity), String(e.conf)] };
+          return { cls: e.dir === "LONG" ? "rowpos" : "rowneg", cells: [K.time(e.ts), FL.fmtPx(hub, e.tick), dirCell(e.dir, (e.kind === "exhaustion" ? "Exhaustion: " : "Absorption: ") + e.evidence.join("; ")), FL.sz(hub, e.buyVol), FL.sz(hub, e.sellVol), FL.szs(hub, e.delta), FL.sz(hub, e.vol), e.kind === "exhaustion" ? "-" : String(e.n), String(e.intensity), String(e.conf)] };
         }));
       }
     };
@@ -68,7 +68,7 @@
           : "No depth data: this source sends trades only. Heatmap, liquidity tracking and iceberg candidates need order-book depth (the Databento relay sends MBP-10). Nothing is shown rather than made up.";
         banner.className = "fl-banner" + (hub.caps.book ? "" : " warn");
         lv.set(FL.liq.table(hub).slice(0, 14).map(function (r) {
-          return { cls: r.side === "bid" ? "rowpos" : "rowneg", cells: [FL.fmtPx(hub, r.tick), r.side.toUpperCase(), String(r.size), K.signed(r.delta), String(r.replenish), String(r.executed), r.candidate && r.hidden ? "~" + r.hidden + "+" : "-", r.persistMs ? K.dur(r.persistMs) : "-", r.candidate ? { t: FL.liq.iceLabel(hub), cls: "warnt" } : r.status] };
+          return { cls: r.side === "bid" ? "rowpos" : "rowneg", cells: [FL.fmtPx(hub, r.tick), r.side.toUpperCase(), FL.sz(hub, r.size), FL.szs(hub, r.delta), String(r.replenish), FL.sz(hub, r.executed), r.candidate && r.hidden ? "~" + FL.sz(hub, r.hidden) + "+" : "-", r.persistMs ? K.dur(r.persistMs) : "-", r.candidate ? { t: FL.liq.iceLabel(hub), cls: "warnt" } : r.status] };
         }));
         al.set(hub.mod.liq.alerts.slice(0, 30).map(function (a) { return [K.time(a.ts), { t: NAME[a.type] || a.type, cls: a.type === "iceberg" || a.type === "spoof" ? "warnt" : "" }, FL.fmtPx(hub, a.tick), { t: a.text.length > 70 ? a.text.slice(0, 68) + "…" : a.text, title: a.text }]; }));
       }
@@ -136,7 +136,7 @@
         var sweeps = hub.mod.tape.events.filter(function (e) { return e.type === "sweep"; }).slice(0, 10);
         ts.set(FL.tape.rows(hub, { minSize: app.s.tapeMin, count: app.s.tapeRows }).map(function (t) {
           var sw = sweeps.some(function (e) { return e.side === t.side && Math.abs(e.ts - t.ts) <= 20; }), big = t.size >= c.large;
-          return { cls: (t.side === "buy" ? "rowpos" : "rowneg") + (big ? " big" : "") + (sw ? " sweep" : ""), cells: [K.time(t.ts) + "." + String(t.ts % 1000).padStart(3, "0"), FL.fmtPx(hub, t.tick), String(t.size), { t: t.side === "buy" ? "BUY" : "SELL", cls: t.side === "buy" ? "pos" : "neg" }, sw ? "SWEEP" : big ? "LARGE" : t.inferred ? "inf." : ""] };
+          return { cls: (t.side === "buy" ? "rowpos" : "rowneg") + (big ? " big" : "") + (sw ? " sweep" : ""), cells: [K.time(t.ts) + "." + String(t.ts % 1000).padStart(3, "0"), FL.fmtPx(hub, t.tick), FL.sz(hub, t.size), { t: t.side === "buy" ? "BUY" : "SELL", cls: t.side === "buy" ? "pos" : "neg" }, sw ? "SWEEP" : big ? "LARGE" : t.inferred ? "inf." : ""] };
         }));
         et.set(hub.mod.tape.events.filter(function (e) { return e.type !== "large" || e.size >= c.large * 2; }).slice(0, 30).map(function (e) {
           return { cls: e.side === "buy" ? "rowpos" : "rowneg", cells: [K.time(e.ts), NAME[e.type] || e.type, { t: e.side === "buy" ? "BUY" : "SELL", cls: e.side === "buy" ? "pos" : "neg" }, FL.fmtPx(hub, e.tick), { t: e.text.length > 60 ? e.text.slice(0, 58) + "…" : e.text, title: e.text }] };

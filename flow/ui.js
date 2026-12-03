@@ -25,8 +25,8 @@
     var s = {};
     try { s = JSON.parse(localStorage.getItem(STORE)) || {}; } catch (e) { s = {}; }
     var out = { symbol: "MNQ", source: "sim", relayUrl: "", cvdTf: "1m", tapeRows: 50, tapeMin: 0, histDays: 5, hide: [], cfg: {} };
-    if (FL.SYMBOLS.indexOf(s.symbol) >= 0) out.symbol = s.symbol;
-    if (s.source === "relay") out.source = "relay";
+    if (FL.SYMBOLS.concat(FL.CRYPTO).indexOf(s.symbol) >= 0) out.symbol = s.symbol;
+    if (s.source === "relay" || s.source === "binance") out.source = s.source;
     if (typeof s.relayUrl === "string" && s.relayUrl.length < 300) out.relayUrl = s.relayUrl;
     if (FL.CVD_TFS.indexOf(s.cvdTf) >= 0) out.cvdTf = s.cvdTf;
     if ([25, 50, 100, 200].indexOf(s.tapeRows) >= 0) out.tapeRows = s.tapeRows;
@@ -82,16 +82,20 @@
   app.feed.on("status", function (s) { app.fs = s; });
   app.feed.on("notice", function (n) { app.notice = n.text; if (/^MOCK/i.test(n.text)) app.mock = true; });
 
-  function liveNow() { return app.s.source === "relay" ? Date.now() : app.liveHub && app.liveHub.lastTs ? app.liveHub.lastTs : Date.now(); }
+  function liveNow() { return app.s.source !== "sim" ? Date.now() : app.liveHub && app.liveHub.lastTs ? app.liveHub.lastTs : Date.now(); }
   function clock() { return app.rp ? app.rp.clock : liveNow(); }
 
   /* ---------- Session lifecycle ---------- */
   function start() {
     var s = app.s;
-    app.feed.stop(); app.mock = false; app.notice = ""; app.savedIds = {}; app.bt = null;
+    app.feed.stop(); if (app.binance) { app.binance.stop(); app.binance = null; } app.mock = false; app.notice = ""; app.savedIds = {}; app.bt = null;
     if (app.rp) exitReplay();
-    var mode = s.source === "relay" ? "live" : "sim";
-    app.hub = app.liveHub = newHub(s.symbol, mode, mode === "sim" ? "Simulated" : "Relay");
+    /* Each live source only serves its own contracts: Binance the crypto perpetuals, the relay the CME futures. */
+    if (s.source === "binance" && !FL.isCrypto(s.symbol)) s.symbol = "BTCUSDT";
+    else if (s.source === "relay" && FL.isCrypto(s.symbol)) s.source = "binance";
+    if (app.binance) { app.binance.stop(); app.binance = null; }
+    var mode = s.source === "sim" ? "sim" : "live";
+    app.hub = app.liveHub = newHub(s.symbol, mode, mode === "sim" ? "Simulated" : s.source === "binance" ? "Binance Futures" : "Relay");
     app.fs = { state: mode === "sim" ? "sim" : "connecting", text: mode === "sim" ? "Building simulated session…" : "Connecting…" };
     if (mode === "sim") {
       app.msg = "Building a 60-minute simulated session…";
@@ -101,6 +105,15 @@
         app.msg = "";
         setTimeout(function () { app.loadSimHistory(); }, 40);
       }, 30);
+    } else if (s.source === "binance") {
+      loadSavedDays(app.hub);
+      var hubNow = app.hub;
+      app.binance = FL.binance.connect(s.symbol, {
+        onTrade: function (t) { if (app.liveHub === hubNow) FL.trade(hubNow, t); },
+        onBook: function (b) { if (app.liveHub === hubNow) FL.bookUpdate(hubNow, b); },
+        onStatus: function (st) { if (app.liveHub === hubNow) app.fs = st; },
+        onNotice: function (text) { if (app.liveHub === hubNow) app.notice = text; }
+      });
     } else {
       loadSavedDays(app.hub);
       if (!FD.validRelayUrl(s.relayUrl)) app.fs = { state: "disconnected", text: "Enter a relay address that starts with ws:// or wss://" };
@@ -242,8 +255,13 @@
     add(status, r.badge, r.clock, r.status, fsButton(sec, m.title)); add(head, title, status);
 
     var ctl = h("div", "fl-ctl");
-    var sym = K.seg(FL.SYMBOLS.map(function (s) { return { k: s, t: s, title: FD.SYMBOLS[s].name }; }), app.s.symbol, function (k) { if (k === app.s.symbol) return; app.s.symbol = k; app.save(); start(); }, "Contract");
-    var src = K.seg([{ k: "sim", t: "Simulated" }, { k: "relay", t: "Live relay" }], app.s.source, function (k) { if (k === app.s.source) return; app.s.source = k; app.save(); start(); }, "Data source");
+    var sym = K.seg(FL.SYMBOLS.concat(FL.CRYPTO).map(function (s) { return { k: s, t: s.replace("USDT", ""), title: FD.SYMBOLS[s].name }; }), app.s.symbol, function (k) {
+      if (k === app.s.symbol) return;
+      if (app.s.source === "binance" && !FL.isCrypto(k)) { app.s.source = "sim"; app.msg = "CME contracts come from the Databento relay or the simulator; switched to Simulated."; }
+      else if (app.s.source === "relay" && FL.isCrypto(k)) app.s.source = "binance";
+      app.s.symbol = k; app.save(); start();
+    }, "Contract");
+    var src = K.seg([{ k: "sim", t: "Simulated" }, { k: "binance", t: "Live Binance", title: "Free public Binance Futures feed: BTC and ETH perpetuals, no key needed" }, { k: "relay", t: "Live CME relay", title: "CME futures through the local Databento relay" }], app.s.source, function (k) { if (k === app.s.source) return; app.s.source = k; app.save(); start(); }, "Data source");
     var url = document.createElement("input"); url.type = "text"; url.className = "fl-url"; url.placeholder = "ws://127.0.0.1:8765/stream"; url.value = app.s.relayUrl; url.maxLength = 300; url.setAttribute("aria-label", "Relay address");
     var go = h("button", "fl-btn", "Connect"); go.type = "button";
     function connect() { app.s.relayUrl = url.value.trim(); app.save(); app.s.source = "relay"; start(); }
@@ -360,7 +378,7 @@
     var label = replay ? "REPLAY" : app.mock ? "MOCK" : b[0], cls = replay ? "replay" : app.mock ? "sim" : b[1];
     r.badge.textContent = label; r.badge.className = "fl-badge " + cls;
     r.clock.textContent = "ET " + FL.et.clock(clock(), true);
-    r.status.textContent = replay ? app.rp.hub.sourceLabel + (app.rp.playing ? "" : " (paused)") : app.mock ? "Relay is sending synthetic MOCK data" : closed && app.fs.state !== "live" ? "CME market closed" : app.fs.text + (app.notice && app.s.source === "relay" ? " - " + app.notice : "");
+    r.status.textContent = replay ? app.rp.hub.sourceLabel + (app.rp.playing ? "" : " (paused)") : app.mock ? "Relay is sending synthetic MOCK data" : closed && app.fs.state !== "live" ? "CME market closed" : app.fs.text + (app.notice && app.s.source !== "sim" ? " - " + app.notice : "");
     r.relay.hidden = app.s.source !== "relay"; r.sym.set(app.s.symbol); r.src.set(app.s.source);
     r.bar.hidden = !replay;
     if (replay) {
@@ -374,16 +392,16 @@
     t.inst.textContent = hub.symbol + " " + FD.SYMBOLS[hub.symbol].name.replace("Micro E-mini ", "Micro ").replace("E-mini ", "");
     t.last.textContent = hub.last != null ? hub.last.toFixed(2) : "--"; t.last.className = "v mono " + (hub.lastSide === "sell" ? "neg" : hub.lastSide === "buy" ? "pos" : "");
     t.bidask.textContent = hub.bid != null && hub.ask != null ? hub.bid.toFixed(2) + " / " + hub.ask.toFixed(2) : "no depth";
-    t.delta.textContent = K.signed(st.delta); t.delta.className = "v mono " + (st.delta > 0 ? "pos" : st.delta < 0 ? "neg" : "");
-    t.cvd.textContent = K.signed(st.cvd) + (st.partial ? " *" : ""); t.cvd.title = st.partial ? "* Counted from the first trade this page received, not from the 18:00 ET session start" : ""; t.cvd.className = t.delta.className;
-    t.vol.textContent = K.num(st.vol);
+    t.delta.textContent = FL.szs(hub, st.delta); t.delta.className = "v mono " + (st.delta > 0 ? "pos" : st.delta < 0 ? "neg" : "");
+    t.cvd.textContent = FL.szs(hub, st.cvd) + (st.partial ? " *" : ""); t.cvd.title = st.partial ? "* Counted from the first trade this page received, not from the 18:00 ET session start" : ""; t.cvd.className = t.delta.className;
+    t.vol.textContent = FL.sz(hub, st.vol);
     var bs = 0, as = 0; if (hub.book) { hub.book.bids.slice(0, 5).forEach(function (x) { bs += x.size; }); hub.book.asks.slice(0, 5).forEach(function (x) { as += x.size; }); }
-    t.depth.textContent = hub.book ? K.num(bs) + " / " + K.num(as) : "none";
+    t.depth.textContent = hub.book ? FL.sz(hub, bs) + " / " + FL.sz(hub, as) : "none";
     t.act.textContent = snap.speed + " " + snap.tps5.toFixed(1) + "/s"; t.alerts.textContent = String(hub.alerts.filter(function (a) { return clock() - a.ts < 300000; }).length);
     K.clear(r.alertsLine);
     hub.alerts.slice(0, 3).forEach(function (a) { add(r.alertsLine, h("span", "fl-chip " + (a.side === "buy" ? "pos" : a.side === "sell" ? "neg" : ""), K.time(a.ts) + " " + a.text)); });
     var inf = hub.stats.trades ? Math.round(100 * hub.stats.inferred / hub.stats.trades) : 0;
-    r.cap.textContent = (hub.mode === "sim" || replay && hub.sourceLabel.indexOf("simulated") >= 0 ? "SIMULATED data, not a market feed. " : "") + "Aggressor side: " + (hub.stats.trades ? (inf < 5 ? "from the venue" : inf + "% inferred from the quote") : "waiting") + ". Depth: " + (hub.caps.book ? "MBP aggregated levels (individual orders not available, so iceberg = candidate)" : "none") + ". Timestamps: " + (hub.mode === "live" ? "exchange time from the relay" : "simulator clock") + ". Dropped: " + hub.stats.dups + " duplicate, " + hub.stats.late + " late, " + hub.stats.invalid + " invalid; " + hub.stats.gaps + " data gap" + (hub.stats.gaps === 1 ? "" : "s") + ". Live CME data needs a Databento CME Globex MDP 3.0 license through the local relay (README).";
+    r.cap.textContent = (hub.mode === "sim" || replay && hub.sourceLabel.indexOf("simulated") >= 0 ? "SIMULATED data, not a market feed. " : "") + "Aggressor side: " + (hub.stats.trades ? (inf < 5 ? "from the venue" : inf + "% inferred from the quote") : "waiting") + ". Depth: " + (hub.caps.book ? "MBP aggregated levels (individual orders not available, so iceberg = candidate)" : "none") + ". Timestamps: " + (hub.mode === "live" ? "exchange time from " + (hub.sourceLabel === "Binance Futures" ? "Binance" : "the relay") : "simulator clock") + ". Dropped: " + hub.stats.dups + " duplicate, " + hub.stats.late + " late, " + hub.stats.invalid + " invalid; " + hub.stats.gaps + " data gap" + (hub.stats.gaps === 1 ? "" : "s") + (hub.sourceLabel === "Binance Futures" ? ". Binance Futures depth is the top 20 aggregated levels, crypto trades 24/7 and sessions roll at 18:00 ET like the CME ones." : ". Live CME data needs a Databento CME Globex MDP 3.0 license through the local relay (README).");
     var errs = Object.keys(hub.errors); if (errs.length) r.cap.textContent += " Module errors: " + errs.map(function (k) { return k + " (" + hub.errors[k].message + ")"; }).join("; ") + ".";
   }
 
