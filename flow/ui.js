@@ -10,6 +10,7 @@
   var STORE = "indexwatch.flow.settings.v1", RESULTS = "indexwatch.flow.results.v1", DAYS = "indexwatch.flow.days.v1.", FUT_STORE = "indexwatch.futures.settings.v1";
   var MIN_FRAME_MS = 66, UPDATE_MS = 250, TICK_MS = 250, SAVE_MS = 300000, WARM_MIN = 60, MAX_RESULTS = 500, MAX_FILE = 200 * 1024 * 1024, MAX_SAVED_DAYS = 8;
   var MODS = [
+    { id: "all", view: "fl-all", title: "Flow Desk", sub: "All six modules on one screen, sharing one data feed and one signal engine", combined: true },
     { id: "abs", view: "fl-abs", title: "Absorption & Exhaustion", sub: "Aggressive volume that does not move price, and aggressive volume that is fading" },
     { id: "liq", view: "fl-liq", title: "Liquidity Intelligence", sub: "Resting liquidity, refills, pulls and iceberg candidates" },
     { id: "cvd", view: "fl-cvd", title: "Advanced CVD", sub: "Cumulative delta divergence across timeframes" },
@@ -237,7 +238,7 @@
     add(title, h("h1", "", m.title), h("p", "", m.sub));
     r.badge = h("span", "fl-badge sim", "SIM"); r.clock = h("span", "fl-clock mono", "ET --:--:--"); r.status = h("span", "fl-statustext", "");
     r.status.setAttribute("role", "status"); r.status.setAttribute("aria-live", "polite");
-    add(status, r.badge, r.clock, r.status); add(head, title, status);
+    add(status, r.badge, r.clock, r.status, fsButton(sec, m.title)); add(head, title, status);
 
     var ctl = h("div", "fl-ctl");
     var sym = K.seg(FL.SYMBOLS.map(function (s) { return { k: s, t: s, title: FD.SYMBOLS[s].name }; }), app.s.symbol, function (k) { if (k === app.s.symbol) return; app.s.symbol = k; app.save(); start(); }, "Contract");
@@ -387,10 +388,37 @@
 
   function activeMod() { var el = document.querySelector(".view.fl.active"); if (!el) return null; var v = el.getAttribute("data-view"); return MODS.filter(function (m) { return m.view === v; })[0] || null; }
 
+  /* Full screen for a screen or a single module cell. Hidden where the browser has no Fullscreen API. */
+  function fsButton(el, label) {
+    var b = h("button", "fl-btn ghost fl-fs", "Full screen"); b.type = "button"; b.title = "Full screen for " + label + " (Esc to leave)";
+    function setOn(on) { el.classList.toggle("fl-is-fs", on); b.textContent = on ? "Exit full screen" : "Full screen"; b.setAttribute("aria-pressed", String(on)); }
+    function leave() { if (document.fullscreenElement === el && document.exitFullscreen) document.exitFullscreen(); setOn(false); }
+    b.addEventListener("click", function () {
+      if (el.classList.contains("fl-is-fs")) { leave(); return; }
+      setOn(true); /* fills the window even where the browser refuses real full screen (embedded panes) */
+      if (el.requestFullscreen) { var p = el.requestFullscreen(); if (p && p.catch) p.catch(function () { /* window-filling mode stays */ }); }
+    });
+    document.addEventListener("fullscreenchange", function () { if (!document.fullscreenElement && el.classList.contains("fl-is-fs") && el.getAttribute("data-fsnative") === "1") { el.removeAttribute("data-fsnative"); setOn(false); } else if (document.fullscreenElement === el) el.setAttribute("data-fsnative", "1"); });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && el.classList.contains("fl-is-fs")) leave(); });
+    return b;
+  }
+
+  function buildCombined(r) {
+    var ctrls = [];
+    r.body.classList.add("fl-all");
+    MODS.filter(function (x) { return !x.combined; }).forEach(function (x) {
+      var cell = h("section", "fl-cell"), head = h("div", "fl-cellhead"), inner = h("div", "fl-cellbody");
+      cell.setAttribute("aria-label", x.title);
+      add(head, h("h2", "", x.title), fsButton(cell, x.title)); add(cell, head, inner); add(r.body, cell);
+      ctrls.push(FL.ui.mods[x.id](app, inner));
+    });
+    return { update: function (hub, now) { ctrls.forEach(function (c) { c.update(hub, now); }); }, draw: function (hub, pal) { ctrls.forEach(function (c) { c.draw(hub, pal); }); } };
+  }
+
   function ensureBuilt(m) {
     if (app.built[m.id]) return;
     var r = buildShell(m); app.refs[m.id] = r;
-    r.ctrl = FL.ui.mods[m.id](app, r.body);
+    r.ctrl = m.combined ? buildCombined(r) : FL.ui.mods[m.id](app, r.body);
     app.built[m.id] = true;
   }
 
