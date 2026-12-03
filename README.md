@@ -271,3 +271,16 @@ OF.feeds.registerProvider("mine", {
 - Live prices on the claude.ai artifact copy may be blocked by the sandbox's network policy; run the repo copy for live data.
 - Calendar dates: FOMC decision dates are the 2026 schedule, CPI dates are approximate, NFP and ISM use the usual weekday rule. Verify against the official calendars or replace the list with `OF.calendar.setEvents([...])`.
 - "Latency" in live mode is receive time minus exchange timestamp, so it includes any clock skew on your machine.
+
+## Flow Lab (institutional order-flow modules)
+
+Six analysis screens in the sidebar, all fed by **one shared hub per contract** (`flow/core.js`), so switching screens never opens another subscription: Absorption & Exhaustion, Liquidity Intelligence, Advanced CVD, Tape Intelligence, Market Profile, Multi-Timeframe Flow. A shared signal engine (`flow/signals.js`) combines evidence from the modules into LONG / SHORT setups with price, evidence list, confirmation, invalidation, stop, targets, R:R and a transparent weighted score (not a probability). It is analytical only and places no orders.
+
+- **Contracts:** MES, MNQ, ES, NQ (quick switch on every screen).
+- **Sources:** *Simulated* (labelled SIM everywhere, never shown as live) or *Live relay* (the Databento relay in `relay/`, contract chosen with `?symbol=`). Replay of a recorded or simulated session is labelled REPLAY.
+- **Data honesty:** aggressor side comes from the venue when present, otherwise the quote rule then the tick rule (the inferred share is shown). Duplicates, late trades, invalid prints and data gaps are counted and displayed. Depth is MBP (aggregated levels), so an iceberg is only ever a "candidate"; confirming one needs the MBO schema.
+- **Recording and replay:** run the relay with `--record file.ndjson`, then use Replay > Open file (also reads Flow Lab exports). Controls: pause/resume, speed, jump back/forward, scrub, inspect signals. Seeking backward rebuilds state from the start, so there is no look-ahead.
+- **Backtest:** counts, win %, average win/loss, max drawdown, average time in trade, split by instrument, session and setup type. Outcomes use only trades after the signal.
+- **Live data requirement:** a Databento CME Globex MDP 3.0 licence through the local relay. Without it use Simulated or Replay.
+- **Limits:** previous-session profile levels come from data actually received, or from reduced-density simulated history labelled SIM. Sweep detection relies on exchange timestamps. The relay's Databento code path has not been exercised against a live account.
+- **Tests:** `node --test tests/` (includes `tests/flow.test.js`). No new dependencies; deploy is the same static GitHub Pages upload.

@@ -28,6 +28,7 @@
     this.sigma = 0.9; this.mu = Math.log(sym.avgSize) - this.sigma * this.sigma / 2;
     this.bidSizes = []; this.askSizes = [];
     for (var k = 0; k < DEPTH; k++) { this.bidSizes.push(this.levelSize(k)); this.askSizes.push(this.levelSize(k)); }
+    this.stepMs = o.stepMs || STEP_MS; this.rateMult = o.rateMult || 1; this.ice = null; this.iceRng = o.icebergs ? mulberry32(((o.seed || 1) ^ 0x9E3779B9) >>> 0) : null;
     this.sinceBook = 0; this.out = o.out || { trade: function () {}, book: function () {} };
   }
 
@@ -54,6 +55,7 @@
       var touch = side === "buy" ? this.bb + 1 : this.bb, take = Math.min(size, sizes[0]);
       out.push({ ts: this.t, price: this.price(touch), size: take, side: side });
       size -= take; sizes[0] -= take;
+      if (sizes[0] <= 0 && this.reload(side, sizes)) continue;
       if (sizes[0] <= 0) {
         sizes.shift(); sizes.push(this.levelSize(DEPTH - 1));
         this.bb += side === "buy" ? 1 : -1;
@@ -61,6 +63,25 @@
       }
     }
     return out;
+  };
+
+  /* Optional hidden-reserve orders (icebergs): the touch refills to its displayed size several times before the price moves.
+   * Off unless the simulator is created with icebergs: true, so existing sessions are unchanged. */
+  Sim.prototype.reload = function (side, sizes) {
+    if (!this.iceRng) return false;
+    var ice = this.ice;
+    if (!ice || ice.left <= 0 || ice.side !== side || ice.t < this.t - 90000) {
+      if (this.iceRng() < 0.025) {
+        var show = Math.max(8, Math.round(this.sym.avgSize * (6 + this.iceRng() * 8)));
+        this.ice = { side: side, show: show, left: 2 + Math.floor(this.iceRng() * 6), t: this.t };
+        sizes[0] = show;
+        return true;
+      }
+      this.ice = null;
+      return false;
+    }
+    sizes[0] = ice.show; ice.left--;
+    return true;
   };
 
   Sim.prototype.refresh = function () {
@@ -81,26 +102,27 @@
   };
 
   Sim.prototype.step = function () {
-    this.t += STEP_MS;
+    var SM = this.stepMs;
+    this.t += SM;
     if (this.t >= this.regime.until) this.pickRegime();
     var trend = this.regime.kind === "trend", pBuy = 0.5;
     if (trend) pBuy = 0.5 + 0.17 * this.regime.dir;
     else pBuy = Math.max(0.3, Math.min(0.7, 0.5 - (this.bb - this.anchor) * 0.025));
-    var rate = (trend ? 13 : 8) * (0.6 + this.rng() * 0.8), n = this.poisson(rate * STEP_MS / MS_PER_SEC_SIM);
+    var rate = (trend ? 13 : 8) * this.rateMult * (0.6 + this.rng() * 0.8), n = this.poisson(rate * SM / MS_PER_SEC_SIM);
     for (var i = 0; i < n; i++) {
       var side = this.rng() < pBuy ? "buy" : "sell", trades = this.fill(side, this.size());
       for (var j = 0; j < trades.length; j++) this.out.trade(trades[j]);
     }
     this.refresh();
-    this.sinceBook += STEP_MS;
+    this.sinceBook += SM;
     if (this.sinceBook >= BOOK_EVERY_MS) { this.sinceBook = 0; this.out.book(this.snapshot()); }
   };
 
-  Sim.prototype.advance = function (ms) { for (var done = 0; done < ms; done += STEP_MS) this.step(); };
+  Sim.prototype.advance = function (ms) { for (var done = 0; done < ms; done += this.stepMs) this.step(); };
 
   /* ---------- Feed ---------- */
   function Feed() {
-    this.subs = { trade: [], book: [], status: [] };
+    this.subs = { trade: [], book: [], status: [], notice: [] };
     this.mode = "sim"; this.state = "idle"; this.text = ""; this.sim = null; this.timer = null; this.ws = null; this.wsUrl = ""; this.symbol = "MNQ";
     this.paused = false; this.speed = 1; this.lastMsg = 0; this.msgs = 0; this.invalid = 0; this.retry = RECONNECT_MIN; this.retryTimer = null; this.watchdog = null; this.closing = false;
   }
@@ -120,6 +142,7 @@
     var ts = Number(t && t.ts);
     if (isFinite(ts) && ts > 0 && ts < 1e11) ts *= 1000;
     var tr = { ts: ts, price: Number(t && t.price), size: Number(t && t.size), side: t && t.side };
+    if (t && t.id != null && String(t.id).length < 64) tr.id = String(t.id);
     if (!(tr.price > 0) || !(tr.size > 0) || !isFinite(tr.ts)) { this.invalid++; return false; }
     if (tr.side !== "buy" && tr.side !== "sell") tr.side = undefined;
     this.lastMsg = Date.now(); this.msgs++;
@@ -149,7 +172,7 @@
     var sym = FD.SYMBOLS[symbol], opts = o || {}, self = this;
     this.mode = "sim"; this.symbol = symbol; this.speed = opts.speed || 1;
     var warm = opts.warmMs == null ? 20 * 60000 : opts.warmMs, bar = opts.barMs || 60000;
-    this.sim = new Sim(sym, { symbol: symbol, seed: opts.seed || 20261122, startTs: Math.floor(Date.now() / bar) * bar - warm,
+    this.sim = new Sim(sym, { symbol: symbol, seed: opts.seed || 20261122, icebergs: !!opts.icebergs, startTs: Math.floor(Date.now() / bar) * bar - warm,
       out: { trade: function (t) { self.ingestTrade(t); }, book: function (b) { self.ingestBook(b); } } });
     var was = this.paused; this.paused = false;
     this.sim.advance(warm);
@@ -227,6 +250,7 @@
       if (!m || typeof m !== "object") { this.invalid++; continue; }
       if (m.type === "trade") this.ingestTrade(m);
       else if (m.type === "book") this.ingestBook(m);
+      else if (m.type === "notice" && typeof m.text === "string") this.emit("notice", { text: m.text.slice(0, 200) });
     }
   };
 

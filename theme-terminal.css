@@ -74,3 +74,7 @@ a { color: #4da3ff; }
 .gx-title, .gx-dh, .gx-brief-sh { color: var(--term-amber); }
 .gx-seg button.active { background: var(--term-amber); color: #000; }
 .map-modes button.active { background: var(--term-amber); color: #000; }
+
+/* Flow Lab uses the same black / amber tokens */
+.fl { --fd-bg: #000; --fd-panel: #0a0a0a; --fd-panel-2: #141414; --fd-line: #262626; --fd-text: #e6e6e6; --fd-muted: #a6a6a6; --fd-faint: #666; --fd-buy: #00c853; --fd-sell: #ff3b30; --fd-accent: #ff9f1a; }
+.fl-title h1 { color: var(--term-amber) !important; }

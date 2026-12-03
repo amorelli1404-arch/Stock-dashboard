@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="bias/bias.css">
 <link rel="stylesheet" href="ix/ix.css">
 <link rel="stylesheet" href="news/news.css">
+<link rel="stylesheet" href="flow/flow.css">
 <style>
   /* ============ Tokens ============ */
   /* Colour tokens live in theme-terminal.css; these are the fallbacks used before it loads. */
@@ -607,6 +608,30 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 3v18M17 3v18" stroke-linecap="round"/><rect x="4.5" y="7" width="5" height="8" rx="1"/><rect x="14.5" y="5" width="5" height="10" rx="1"/></svg>
         <span class="nav-label">Futures Desk</span>
       </button>
+      <button class="nav-item" data-view="fl-abs" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h10M4 18h16" stroke-linecap="round"/><circle cx="18" cy="12" r="2.5"/></svg>
+        <span class="nav-label">Absorption &amp; Exhaustion</span>
+      </button>
+      <button class="nav-item" data-view="fl-liq" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M3 9h18M3 14h18M9 4v16M15 4v16"/></svg>
+        <span class="nav-label">Liquidity Intelligence</span>
+      </button>
+      <button class="nav-item" data-view="fl-cvd" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 17l5-6 4 3 4-8 5 4" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 21h18"/></svg>
+        <span class="nav-label">Advanced CVD</span>
+      </button>
+      <button class="nav-item" data-view="fl-tape" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h5" stroke-linecap="round"/></svg>
+        <span class="nav-label">Tape Intelligence</span>
+      </button>
+      <button class="nav-item" data-view="fl-prof" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 4v16"/><path d="M3 6h8M3 10h14M3 14h10M3 18h6" stroke-linecap="round" stroke-width="2.5"/></svg>
+        <span class="nav-label">Market Profile</span>
+      </button>
+      <button class="nav-item" data-view="fl-mtf" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="8" height="8"/><rect x="13" y="3" width="8" height="8"/><rect x="3" y="13" width="8" height="8"/><rect x="13" y="13" width="8" height="8"/></svg>
+        <span class="nav-label">Multi-Timeframe Flow</span>
+      </button>
       <button class="nav-item" data-view="overview" type="button">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
         <span class="nav-label">Overview</span>
@@ -873,6 +898,18 @@
       </section>
 
       <!-- ============ OVERVIEW ============ -->
+      <section class="view fl" data-view="fl-abs" aria-label="Absorption and Exhaustion"><p class="fl-empty">Starting Flow Lab…</p></section>
+
+      <section class="view fl" data-view="fl-liq" aria-label="Liquidity Intelligence"><p class="fl-empty">Starting Flow Lab…</p></section>
+
+      <section class="view fl" data-view="fl-cvd" aria-label="Advanced CVD"><p class="fl-empty">Starting Flow Lab…</p></section>
+
+      <section class="view fl" data-view="fl-tape" aria-label="Tape Intelligence"><p class="fl-empty">Starting Flow Lab…</p></section>
+
+      <section class="view fl" data-view="fl-prof" aria-label="Market Profile"><p class="fl-empty">Starting Flow Lab…</p></section>
+
+      <section class="view fl" data-view="fl-mtf" aria-label="Multi-Timeframe Flow"><p class="fl-empty">Starting Flow Lab…</p></section>
+
       <section class="view" data-view="overview">
         <div class="page-head">
           <div>
@@ -1751,7 +1788,7 @@
   var navItems = document.querySelectorAll(".nav-item");
   var views = document.querySelectorAll(".view");
   var breadcrumbEl = document.getElementById("breadcrumbCurrent");
-  var VIEW_LABELS = { ix: "Index Workstation", futures: "Futures Desk", overview: "Overview", tradedesk: "Trade Desk", terminal: "Trading Terminal", orderflow: "Order Flow", feed: "Story Feed", fundamentals: "Fundamentals & Valuation", map: "Event Map", symbols: "Symbols Tracked", sources: "Sources & Coverage", schedule: "Refresh Schedule" };
+  var VIEW_LABELS = { ix: "Index Workstation", futures: "Futures Desk", "fl-abs": "Absorption & Exhaustion", "fl-liq": "Liquidity Intelligence", "fl-cvd": "Advanced CVD", "fl-tape": "Tape Intelligence", "fl-prof": "Market Profile", "fl-mtf": "Multi-Timeframe Flow", overview: "Overview", tradedesk: "Trade Desk", terminal: "Trading Terminal", orderflow: "Order Flow", feed: "Story Feed", fundamentals: "Fundamentals & Valuation", map: "Event Map", symbols: "Symbols Tracked", sources: "Sources & Coverage", schedule: "Refresh Schedule" };
 
   function setView(name) {
     navItems.forEach(function (n) { n.classList.toggle("active", n.getAttribute("data-view") === name); });
@@ -2739,6 +2776,19 @@
 <script src="futures/feed.js"></script>
 <script src="futures/render.js"></script>
 <script src="futures/ui.js"></script>
+<script src="flow/core.js"></script>
+<script src="flow/absorption.js"></script>
+<script src="flow/liquidity.js"></script>
+<script src="flow/cvd.js"></script>
+<script src="flow/tape.js"></script>
+<script src="flow/profile.js"></script>
+<script src="flow/mtf.js"></script>
+<script src="flow/signals.js"></script>
+<script src="flow/replay.js"></script>
+<script src="flow/render.js"></script>
+<script src="flow/ui_kit.js"></script>
+<script src="flow/ui_mods.js"></script>
+<script src="flow/ui.js"></script>
 <script src="bias/bias.js"></script>
 <script src="news/events.js"></script>
 <script src="news/map.js"></script>

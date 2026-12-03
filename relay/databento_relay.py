@@ -26,11 +26,12 @@ import websockets
 from websockets.asyncio.server import serve
 
 DATASET = "GLBX.MDP3"
-SYMBOLS = {"ES": "ES.c.0", "NQ": "NQ.c.0", "CL": "CL.c.0", "GC": "GC.c.0"}
+SYMBOLS = {"ES": "ES.c.0", "NQ": "NQ.c.0", "MES": "MES.c.0", "MNQ": "MNQ.c.0", "CL": "CL.c.0", "GC": "GC.c.0"}
 PRICE_SCALE = 1e9          # Databento fixed-point prices
 UNDEF_PRICE = 2 ** 63 - 1  # empty book level
 FLUSH_MS = 25
 BOOK_MS = 100
+RECORD = None  # open file handle when --record is used
 DEFAULT_ORIGIN = re.compile(r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$")
 
 
@@ -80,6 +81,9 @@ class Feed:
         if not events or not self.subs:
             return
         text = json.dumps(events, separators=(",", ":"))
+        if RECORD is not None:
+            RECORD.write(json.dumps({"rx": int(time.time() * 1000), "symbol": self.symbol, "events": events}, separators=(",", ":")) + "\n")
+            RECORD.flush()
         for ws in list(self.subs):
             try:
                 await ws.send(text)
@@ -132,6 +136,9 @@ class DatabentoFeed(Feed):
         px = rec.price
         if as_char(rec.action) == "T" and rec.size > 0 and px != UNDEF_PRICE:
             event = {"type": "trade", "price": px / PRICE_SCALE, "size": int(rec.size), "ts": rec.ts_event // 1_000_000}
+            seq = getattr(rec, "sequence", None)
+            if seq is not None:
+                event["id"] = f"{rec.ts_event}-{int(seq)}"  # exchange timestamp + sequence: lets the dashboard drop duplicates
             side = {"B": "buy", "A": "sell"}.get(as_char(rec.side))  # side = aggressor ("A" = sell aggressor)
             if side:
                 event["side"] = side
@@ -218,7 +225,7 @@ class DatabentoFeed(Feed):
 class MockFeed(Feed):
     """Synthetic ES/NQ/CL/GC-shaped data over the same protocol. Not real prices."""
 
-    BASE = {"ES": (6481.25, 0.25), "NQ": (23118.75, 0.25), "CL": (61.52, 0.01), "GC": (4052.3, 0.1)}
+    BASE = {"ES": (6481.25, 0.25), "NQ": (23118.75, 0.25), "MES": (6481.25, 0.25), "MNQ": (23118.75, 0.25), "CL": (61.52, 0.01), "GC": (4052.3, 0.1)}
 
     async def run(self):
         base, tick = self.BASE[self.symbol]
@@ -232,7 +239,7 @@ class MockFeed(Feed):
             if random.random() < 0.18:
                 mid += 1 if side == "buy" else -1
             price = round((mid + (1 if side == "buy" else 0)) * tick, 6)
-            self.push({"type": "trade", "price": price, "size": random.randint(1, 8), "side": side, "ts": int(time.time() * 1000)})
+            self.push({"type": "trade", "price": price, "size": random.randint(1, 8), "side": side, "ts": int(time.time() * 1000), "id": f"mock-{time.time_ns()}"})
             bids = [[round((mid - i) * tick, 6), random.randint(5, 80)] for i in range(10)]
             asks = [[round((mid + 1 + i) * tick, 6), random.randint(5, 80)] for i in range(10)]
             self.set_book(bids, asks)
@@ -268,9 +275,13 @@ async def main():
     parser.add_argument("--mock", action="store_true", help="serve synthetic data (no API key needed)")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--record", metavar="FILE", help="append every message sent to browsers to FILE (NDJSON) so a session can be replayed in Flow Lab")
     args = parser.parse_args()
 
     load_env(Path(__file__).with_name(".env"))
+    global RECORD
+    if args.record:
+        RECORD = open(args.record, "a", encoding="utf-8")
     if args.mock:
         hub = Hub(MockFeed)
     else:
