@@ -8,13 +8,13 @@
 (function (g) {
   "use strict";
   var FL = g.FL;
-  var TYPES = ["abs", "liq", "cvd", "tape", "prof", "mtf"], LABEL = { abs: "Absorption", liq: "Liquidity", cvd: "CVD divergence", tape: "Tape", prof: "Profile level", mtf: "Multi-timeframe" };
-  var MAX_SETUPS = 400, FRESH_MS = 30000, MIN_TRADES = 300, MAX_STOP_TICKS = 60, NEAR_TICKS = 10;
+  var TYPES = ["abs", "liq", "cvd", "tape", "prof", "mtf", "auc"], LABEL = { auc: "Failed auction / traps", abs: "Absorption", liq: "Liquidity", cvd: "CVD divergence", tape: "Tape", prof: "Profile level", mtf: "Multi-timeframe" };
+  var MIN_VALIDATE = 30, MAX_SETUPS = 400, FRESH_MS = 30000, MIN_TRADES = 300, MAX_STOP_TICKS = 60, NEAR_TICKS = 10;
   FL.SIG_TYPES = TYPES; FL.SIG_LABEL = LABEL;
 
   function defaults(sym) {
     var wide = sym.tick === 0.25 && sym.base > 10000;
-    return { enabled: { abs: true, liq: true, cvd: true, tape: true, prof: true, mtf: true }, weights: { abs: 25, cvd: 20, liq: 15, tape: 15, prof: 15, mtf: 10 }, minEvidence: 3, minScore: 55, maxOpposing: 0.4,
+    return { enabled: { abs: true, liq: true, cvd: true, tape: true, prof: true, mtf: true, auc: true }, weights: { abs: 25, cvd: 20, liq: 15, tape: 15, prof: 15, mtf: 10, auc: 15 }, minEvidence: 3, minScore: 55, maxOpposing: 0.4,
       cooldownMs: 90000, ttlMs: 600000, minStopTicks: wide ? 16 : 8, stopBuffer: 2, slipTicks: 1, evalMs: 1000, minRR: 1 };
   }
 
@@ -54,6 +54,10 @@
       if (/above/.test(r.state)) add("prof", "LONG", /accepted/.test(r.state) ? 0.65 : 0.75, r.name + " " + r.state, r.tick, now);
       else if (/below/.test(r.state)) add("prof", "SHORT", /accepted/.test(r.state) ? 0.65 : 0.75, r.name + " " + r.state, r.tick, now);
     });
+    ((hub.mod.auc && hub.mod.auc.events) || []).forEach(function (a) {
+      if (a.status === "failed" || now - a.updated > 120000 || !near(hub, a.tick, 12)) return;
+      add("auc", a.dir, a.status === "confirmed" ? 0.85 : a.trapped ? 0.75 : 0.6, "Failed auction at " + FL.fmtPx(hub, a.tick) + (a.trapped ? ", " + a.trapped.side + " trapped" : ""), a.tick, a.updated);
+    });
     var m = FL.mtf.summary(hub);
     if (m.dir) add("mtf", m.dir, Math.min(1, Math.abs(m.composite) / 70), "Timeframes " + m.status.toLowerCase() + " (composite " + m.composite + ")", hub.lastTick, now);
     return { list: ev, mtf: m };
@@ -64,7 +68,7 @@
     list.forEach(function (e) { if (e.dir === dir && (!best[e.type] || e.q > best[e.type].q)) best[e.type] = e; });
     var types = Object.keys(best);
     types.forEach(function (t) { score += cfg.weights[t] * best[t].q; });
-    return { score: Math.round(score), best: best, types: types };
+    return { score: Math.min(100, Math.round(score)), best: best, types: types };
   }
 
   /* ---------- Setup construction ---------- */
@@ -129,23 +133,43 @@
   }
 
   /* ---------- Performance ---------- */
-  function group(list, keyFn) {
+  /* opts.costUsd = commission plus exit slippage per trade, per contract. Wins and drawdown are judged after costs. */
+  function net(s, opts) { var o = opts || {}; return s.outcome.usd - (o.costFor ? o.costFor(s) : o.costUsd || 0); }
+
+  function group(list, keyFn, opts) {
     var map = {};
     list.forEach(function (s) { var k = keyFn(s); (map[k] = map[k] || []).push(s); });
-    return Object.keys(map).sort().map(function (k) { var m = metrics(map[k]); m.key = k; return m; });
+    return Object.keys(map).sort().map(function (k) { var m = metrics(map[k], opts); m.key = k; return m; });
   }
 
-  function metrics(list) {
+  function metrics(list, opts) {
     var done = list.filter(function (s) { return s.outcome; }).sort(function (a, b) { return a.outcome.closedAt - b.outcome.closedAt; });
-    var wins = done.filter(function (s) { return s.outcome.win; }), losses = done.filter(function (s) { return !s.outcome.win; }), cum = 0, peak = 0, dd = 0;
-    done.forEach(function (s) { cum += s.outcome.usd; if (cum > peak) peak = cum; if (peak - cum > dd) dd = peak - cum; });
+    var wins = done.filter(function (s) { return net(s, opts) > 0; }), losses = done.filter(function (s) { return net(s, opts) <= 0; }), cum = 0, peak = 0, dd = 0;
+    done.forEach(function (s) { cum += net(s, opts); if (cum > peak) peak = cum; if (peak - cum > dd) dd = peak - cum; });
     function avg(a, f) { return a.length ? a.reduce(function (s, x) { return s + f(x); }, 0) / a.length : 0; }
-    return { n: list.length, closed: done.length, open: list.length - done.length, wins: wins.length, winPct: done.length ? Math.round(1000 * wins.length / done.length) / 10 : 0, avgWin: avg(wins, function (s) { return s.outcome.usd; }),
-      avgLoss: avg(losses, function (s) { return s.outcome.usd; }), expectancy: avg(done, function (s) { return s.outcome.usd; }), avgR: avg(done, function (s) { return s.outcome.r; }), total: cum, maxDD: dd, avgMs: avg(done, function (s) { return s.outcome.durationMs; }) };
+    function n(s) { return net(s, opts); }
+    var gain = wins.reduce(function (t, s) { return t + n(s); }, 0), pain = -losses.reduce(function (t, s) { return t + n(s); }, 0);
+    return { n: list.length, closed: done.length, open: list.length - done.length, wins: wins.length, winPct: done.length ? Math.round(1000 * wins.length / done.length) / 10 : 0, avgWin: avg(wins, n),
+      avgLoss: avg(losses, n), expectancy: avg(done, n), profitFactor: pain > 0 ? +(gain / pain).toFixed(2) : null, avgR: avg(done, function (s) { return s.outcome.r; }), total: cum, maxDD: dd, avgMs: avg(done, function (s) { return s.outcome.durationMs; }) };
   }
 
-  function performance(list) {
-    return { all: metrics(list), bySymbol: group(list, function (s) { return s.symbol; }), bySession: group(list, function (s) { return s.session; }), bySetup: group(list, function (s) { return s.setupType; }) };
+  function performance(list, opts) {
+    return { all: metrics(list, opts), bySymbol: group(list, function (s) { return s.symbol; }, opts), bySession: group(list, function (s) { return s.session; }, opts), bySetup: group(list, function (s) { return s.setupType; }, opts), byDir: group(list, function (s) { return s.dir; }, opts) };
+  }
+
+  /* A win rate is only quoted from live-market setups (the rules were fixed before they happened) once there are enough of them,
+   * with a 95% Wilson range. Simulated and replayed data never count. */
+  function validated(list, symbol, dir, opts) {
+    var done = list.filter(function (s) { return s.outcome && s.mode === "live" && s.symbol === symbol && s.dir === dir; }), n = done.length;
+    if (n < MIN_VALIDATE) return { ok: false, n: n, need: MIN_VALIDATE };
+    var p = done.filter(function (s) { return net(s, opts) > 0; }).length / n, z = 1.96, d = 1 + z * z / n, mid = (p + z * z / (2 * n)) / d, half = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d;
+    return { ok: true, n: n, winPct: Math.round(100 * p), lo: Math.round(100 * (mid - half)), hi: Math.round(100 * (mid + half)), expectancy: metrics(done, opts).expectancy };
+  }
+
+  /* The plan a developing idea would have, without recording it as a setup. */
+  function preview(hub, dir) {
+    var g1 = gather(hub), sc = scoreDir(hub.cfg.sig, g1.list, dir);
+    return sc.types.length && hub.lastTick != null ? build(hub, dir, sc, g1.mtf) : null;
   }
 
   FL.register({
@@ -155,5 +179,5 @@
       if (t.ts - st.lastEval >= hub.cfg.sig.evalMs) { st.lastEval = t.ts; evaluate(hub, st, t.ts); }
     }
   });
-  FL.sig = { performance: performance, metrics: metrics, gather: gather };
+  FL.sig = { performance: performance, metrics: metrics, gather: gather, preview: preview, validated: validated };
 })(globalThis);

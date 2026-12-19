@@ -315,7 +315,9 @@
       m.alerts.slice(0, 8).forEach(function (a) {
         var row = el("div", "of-alert " + a.level);
         row.appendChild(el("span", "mono", F.time(a.ts)));
-        row.appendChild(el("span", "", a.text));
+        var body = el("span", "", a.text), x = window.FL && window.FL.explain && window.FL.explain.fromText(a.text);
+        if (x) body.appendChild(el("small", "alert-read", x.bias + " · " + x.action + ". " + x.meaning + " " + x.confirm));
+        row.appendChild(body);
         list.appendChild(row);
       });
     }

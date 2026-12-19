@@ -290,8 +290,6 @@ async def main():
             sys.exit("DATABENTO_API_KEY is not set. Put it in relay/.env (see relay/.env.example) or use --mock.")
         hub = Hub(lambda symbol: DatabentoFeed(symbol, key))
 
-    # Browsers send an Origin header: only localhost pages (and extra origins you list) may connect, so other
-    # websites cannot read your licensed market data through this socket.
     extra = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "").split(",") if o.strip()]
     origins = [DEFAULT_ORIGIN, "null", None] + extra  # "null" is file://, None is non-browser clients
 

@@ -248,6 +248,8 @@
       head.appendChild(el("span", "chip", ALERT_LABEL[a.type] || a.type.toUpperCase()));
       if (a.side) head.appendChild(el("span", "side " + a.side, a.side === "buy" ? "BUY" : "SELL"));
       r.appendChild(head); r.appendChild(el("div", "fd-alert-text", a.text));
+      var x = window.FL && window.FL.explain && window.FL.explain.fromText(a.text);
+      if (x) r.appendChild(el("small", "alert-read", x.bias + " · " + x.action + ". " + x.meaning + " " + x.confirm));
       box.appendChild(r);
     });
   }

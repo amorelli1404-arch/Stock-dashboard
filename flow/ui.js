@@ -24,7 +24,7 @@
   function load() {
     var s = {};
     try { s = JSON.parse(localStorage.getItem(STORE)) || {}; } catch (e) { s = {}; }
-    var out = { symbol: "BTCUSDT", source: "binance", relayUrl: "", cvdTf: "1m", tapeRows: 50, tapeMin: 0, histDays: 5, hide: [], cfg: {} };
+    var out = { symbol: "BTCUSDT", source: "binance", relayUrl: "", cvdTf: "1m", tapeRows: 50, tapeMin: 0, histDays: 5, hide: [], cfg: {}, commission: 1.5, exitSlip: 1 };
     if (FL.SYMBOLS.concat(FL.CRYPTO).indexOf(s.symbol) >= 0) out.symbol = s.symbol;
     /* Settings saved before live Binance existed (no ver) default to live once; after that the user's own choice is kept. */
     if (s.ver === 2 && (s.source === "sim" || s.source === "relay" || s.source === "binance")) out.source = s.source;
@@ -35,6 +35,8 @@
     if ([25, 50, 100, 200].indexOf(s.tapeRows) >= 0) out.tapeRows = s.tapeRows;
     if (Number(s.tapeMin) >= 0) out.tapeMin = Number(s.tapeMin);
     if ([5, 10, 21].indexOf(s.histDays) >= 0) out.histDays = s.histDays;
+    if (s.commission != null && Number(s.commission) >= 0) out.commission = Number(s.commission);
+    if (s.exitSlip != null && Number(s.exitSlip) >= 0) out.exitSlip = Number(s.exitSlip);
     if (Array.isArray(s.hide)) out.hide = s.hide.filter(function (x) { return ["abs", "liq", "cvd", "tape", "prof", "mtf"].indexOf(x) >= 0; });
     if (s.cfg && typeof s.cfg === "object") out.cfg = s.cfg;
     if (!out.relayUrl) { try { var f = JSON.parse(localStorage.getItem(FUT_STORE)) || {}; if (typeof f.relayUrl === "string" && FD.validRelayUrl(f.relayUrl)) out.relayUrl = f.relayUrl; } catch (e) { /* none */ } }
@@ -91,7 +93,7 @@
   /* ---------- Session lifecycle ---------- */
   function start() {
     var s = app.s;
-    app.feed.stop(); if (app.binance) { app.binance.stop(); app.binance = null; } app.mock = false; app.notice = ""; app.savedIds = {}; app.bt = null;
+    app.feed.stop(); if (app.binance) { app.binance.stop(); app.binance = null; } app.mock = false; app.notice = ""; app.savedIds = {}; app.bt = null; app.position = null;
     if (app.rp) exitReplay();
     /* Each live source only serves its own contracts: Binance the crypto perpetuals, the relay the CME futures. */
     if (s.source === "binance" && !FL.isCrypto(s.symbol)) s.symbol = "BTCUSDT";
@@ -158,19 +160,20 @@
   function startReplay(events, symbol, label, history) {
     if (!events.length) { app.msg = "That recording has no usable trades."; return; }
     if (app.rp) app.rp.pause();
+    app.position = null;
     var live = app.liveHub, first = FL.et.tradeDate(events[0].ts);
     var rp = FL.createReplayer(symbol, events, { cfg: app.hub.cfg, sourceLabel: label, prepare: function (hub) {
       var src = history || (live && live.symbol === symbol ? live.mod.prof.days : null);
       if (src) src.forEach(function (d, k) { var key = typeof k === "string" ? k : d.key; if (key < first) FL.prof.addDay(hub, d); });
     } });
-    rp.setSpeed(1); app.rp = rp; app.hub = rp.hub; rp.onRebuild = function (hub) { app.hub = hub; };
+    rp.setSpeed(1); app.rp = rp; app.hub = rp.hub; rp.onRebuild = function (hub) { app.hub = hub; app.position = null; };
     rp.seek(rp.start + Math.min(rp.end - rp.start, 20 * 60000)); rp.play();
     app.msg = "";
   }
 
   function exitReplay() {
     if (!app.rp) return;
-    app.rp.pause(); app.rp = null; app.hub = app.liveHub;
+    app.rp.pause(); app.rp = null; app.hub = app.liveHub; app.position = null;
     if (app.hub && app.hub.cfg !== app.liveHub.cfg) app.hub.cfg = app.liveHub.cfg;
   }
 
@@ -223,7 +226,7 @@
     var fresh = hub.mod.sig.setups.filter(function (s) { return s.outcome && !app.savedIds[hub.symbol + s.id + s.ts]; });
     if (!fresh.length) return;
     var all = readResults();
-    fresh.forEach(function (s) { app.savedIds[hub.symbol + s.id + s.ts] = 1; all.push({ ts: s.ts, symbol: s.symbol, dir: s.dir, setupType: s.setupType, session: s.session, mode: s.mode, score: s.score, outcome: s.outcome }); });
+    fresh.forEach(function (s) { app.savedIds[hub.symbol + s.id + s.ts] = 1; all.push({ ts: s.ts, price: s.price, symbol: s.symbol, dir: s.dir, setupType: s.setupType, session: s.session, mode: app.mock ? "mock" : s.mode, score: s.score, outcome: s.outcome }); });
     try { localStorage.setItem(RESULTS, JSON.stringify(all.slice(-MAX_RESULTS))); } catch (e) { app.saveErr = "Signal results could not be saved (browser storage is full)"; }
   }
 
@@ -290,7 +293,8 @@
     });
     r.alertsLine = h("div", "fl-alertline"); r.cap = h("p", "fl-capnote"); r.msg = h("p", "fl-msg"); r.msg.setAttribute("role", "status");
     r.body = h("div", "fl-body");
-    add(sec, head, ctl, r.bar, r.msg, strip, r.alertsLine, r.cap, r.body, buildFoot(r));
+    var foot = buildFoot(r);
+    add(sec, head, ctl, r.bar, r.msg, strip, r.alertsLine, r.cap, m.combined ? foot : r.body, m.combined ? r.body : foot);
     return r;
   }
 
@@ -309,28 +313,38 @@
       var c = K.check(FL.SIG_LABEL[t], true, function (v) { var e = Object.assign({}, app.hub.cfg.sig.enabled); e[t] = v; app.setCfg("sig", { enabled: e }); }, "Weight " + app.hub.cfg.sig.weights[t] + " of 100");
       r.sigCheck[t] = c; add(enab, c.el);
     });
-    r.minEv = K.field("Min evidence types", 3, { min: 1, max: 6 }, function (v) { app.setCfg("sig", { minEvidence: v }); });
+    r.minEv = K.field("Min evidence types", 3, { min: 1, max: 7 }, function (v) { app.setCfg("sig", { minEvidence: v }); });
     r.minScore = K.field("Min score", 55, { min: 1, max: 100 }, function (v) { app.setCfg("sig", { minScore: v }); });
     add(cfgRow, r.minEv.el, r.minScore.el, K.note("A setup needs several kinds of evidence together. Switch a condition off and it no longer counts."));
     r.sigList = h("div", "fl-setups");
-    add(r.panes.signals, enab, cfgRow, r.sigList);
+    r.decide = FL.decisionUI(app);
+    add(r.panes.signals, r.decide.el, h("h3", "", "Setups"), enab, cfgRow, r.sigList);
 
     var btRow = h("div", "fl-cfg"), runBtn = h("button", "fl-btn", "Backtest the recording"); runBtn.type = "button"; runBtn.addEventListener("click", runBacktest);
     var clr = h("button", "fl-btn ghost", "Clear saved results"); clr.type = "button"; clr.addEventListener("click", function () { try { localStorage.removeItem(RESULTS); } catch (e) { /* nothing */ } r.foot.sig = ""; });
     var scope = K.seg([{ k: "session", t: "This session" }, { k: "saved", t: "Saved results" }, { k: "run", t: "Backtest run" }], "session", function (k) { r.btScope = k; scope.set(k); r.foot.sig = ""; }, "Scope"); r.btScope = "session";
-    add(btRow, scope.el, runBtn, clr);
-    r.btNote = K.note(""); r.btTiles = h("div", "fl-tiles");
+    var comm = K.field("Commission $ / round trip", app.s.commission, { min: 0, max: 100, step: 0.1, title: "Per CME contract. Binance perpetuals use a 0.1% round-trip taker fee instead." }, function (v) { app.s.commission = v; app.save(); r.foot.tiles = ""; });
+    var slip = K.field("Exit slippage (ticks)", app.s.exitSlip, { min: 0, max: 100, title: "Entry already includes the signal engine's 1 tick" }, function (v) { app.s.exitSlip = v; app.save(); r.foot.tiles = ""; });
+    add(btRow, scope.el, runBtn, clr, comm.el, slip.el);
+    r.btNote = K.note(""); r.btValid = K.note(""); r.btTiles = h("div", "fl-tiles");
     var mk = function (t) { return K.table(t, "No closed setups yet."); };
     r.btSym = mk([{ t: "Instrument" }, { t: "Setups", cls: "r" }, { t: "Win %", cls: "r" }, { t: "Avg win", cls: "r" }, { t: "Avg loss", cls: "r" }, { t: "Total", cls: "r" }, { t: "Max DD", cls: "r" }]);
     r.btSes = mk([{ t: "Session" }, { t: "Setups", cls: "r" }, { t: "Win %", cls: "r" }, { t: "Avg win", cls: "r" }, { t: "Avg loss", cls: "r" }, { t: "Total", cls: "r" }, { t: "Max DD", cls: "r" }]);
     r.btSet = mk([{ t: "Setup type" }, { t: "Setups", cls: "r" }, { t: "Win %", cls: "r" }, { t: "Avg win", cls: "r" }, { t: "Avg loss", cls: "r" }, { t: "Total", cls: "r" }, { t: "Max DD", cls: "r" }]);
-    var three = h("div", "fl-three"); add(three, add(h("div"), h("h3", "", "By instrument"), r.btSym.el), add(h("div"), h("h3", "", "By session"), r.btSes.el), add(h("div"), h("h3", "", "By setup type"), r.btSet.el));
-    add(r.panes.backtest, btRow, r.btNote, r.btTiles, three);
+    r.btDir = mk([{ t: "Direction" }, { t: "Setups", cls: "r" }, { t: "Win %", cls: "r" }, { t: "Avg win", cls: "r" }, { t: "Avg loss", cls: "r" }, { t: "Total", cls: "r" }, { t: "Max DD", cls: "r" }]);
+    var three = h("div", "fl-three"); add(three, add(h("div"), h("h3", "", "Long vs short"), r.btDir.el), add(h("div"), h("h3", "", "By instrument"), r.btSym.el), add(h("div"), h("h3", "", "By session"), r.btSes.el), add(h("div"), h("h3", "", "By setup type"), r.btSet.el));
+    add(r.panes.backtest, btRow, r.btNote, r.btValid, r.btTiles, three);
 
-    r.alTable = K.table([{ t: "Time" }, { t: "Module" }, { t: "Alert" }], "No alerts yet.");
+    r.alTable = K.table([{ t: "Time" }, { t: "Module" }, { t: "Alert" }, { t: "Bias" }, { t: "What it means / what to wait for" }], "No alerts yet.");
     add(r.panes.alerts, r.alTable.el);
     add(foot, tabs, r.panes.signals, r.panes.backtest, r.panes.alerts);
     return foot;
+  }
+
+  /* Commission plus exit slippage for one contract (or one coin/share on Binance). */
+  function costFor(s) {
+    var sym = FD.SYMBOLS[s.symbol], slip = app.s.exitSlip * (sym ? sym.tickValue : 0);
+    return slip + (sym && sym.crypto ? 0.001 * (s.price || sym.base) : app.s.commission);
   }
 
   function perfRows(list) { return list.map(function (m) { return [m.key, String(m.closed), m.winPct + "%", K.usd(m.avgWin), K.usd(m.avgLoss), { t: K.usd(m.total), cls: m.total >= 0 ? "pos" : "neg" }, K.usd(m.maxDD)]; }); }
@@ -340,6 +354,7 @@
     FL.SIG_TYPES.forEach(function (t) { r.sigCheck[t].input.checked = !!c.enabled[t]; });
     FL.ui.sync(r.minEv, c.minEvidence); FL.ui.sync(r.minScore, c.minScore);
     if (r.tab === "signals") {
+      r.decide.update(hub);
       var list = hub.mod.sig.setups.slice(0, 10), sig = hub.symbol + list.map(function (s) { return s.id + s.status; }).join(",") + (hub.mod.sig.last ? JSON.stringify(hub.mod.sig.last) : "");
       if (sig !== r.foot.sig) {
         r.foot.sig = sig; K.clear(r.sigList);
@@ -349,15 +364,16 @@
         list.forEach(function (s) { add(r.sigList, setupCard(hub, s)); });
       }
     } else if (r.tab === "alerts") {
-      r.alTable.set(hub.alerts.slice(0, 60).map(function (a) { return { cls: a.side === "buy" ? "rowpos" : a.side === "sell" ? "rowneg" : "", cells: [K.time(a.ts), a.module, a.text] }; }));
+      r.alTable.set(hub.alerts.slice(0, 60).map(function (a) { var x = FL.explain.stale(hub, { replay: !!app.rp, source: app.s.source, state: app.fs.state, now: Date.now() }) ? null : FL.explain.forAlert(hub, a); return { cls: a.side === "buy" ? "rowpos" : a.side === "sell" ? "rowneg" : "", cells: [K.time(a.ts), a.module, a.text, x ? x.bias : "-", x ? x.action + ". " + x.meaning + " " + x.confirm : "-"] }; }));
     } else if (r.tab === "backtest") {
-      var data = r.btScope === "saved" ? readResults() : r.btScope === "run" ? (app.bt ? app.bt.setups : []) : hub.mod.sig.setups, perf = FL.sig.performance(data), m = perf.all;
+      var data = r.btScope === "saved" ? readResults() : r.btScope === "run" ? (app.bt ? app.bt.setups : []) : hub.mod.sig.setups, costs = { costFor: costFor }, perf = FL.sig.performance(data, costs), m = perf.all;
+      r.btValid.textContent = ["LONG", "SHORT"].map(function (dir) { var v = FL.sig.validated(readResults(), hub.symbol, dir, costs); return hub.symbol + " " + dir + ": " + (v.ok ? "measured win rate " + v.winPct + "% (95% range " + v.lo + "-" + v.hi + "%) over " + v.n + " live setups, expectancy " + K.usd(v.expectancy) + " after costs" : "no win probability yet, " + v.n + " of " + v.need + " live setups recorded"); }).join(". ") + ". Changing rule settings makes older results less comparable.";
       r.btNote.textContent = r.btScope === "run" ? (app.bt ? "Backtest of " + app.bt.symbol + ": " + app.bt.events.toLocaleString("en-US") + " events over " + K.dur(app.bt.span) + " (" + app.bt.mode + " data). Every rule only saw data up to the moment of each signal." : "Press Backtest the recording to run every rule over the recorded data.")
         : r.btScope === "saved" ? "Closed setups saved in this browser from past sessions (live and simulated are not separated by instrument here: check the Data column of each run)." : "Setups from the data this screen is showing, including replays.";
-      var tiles = [["Setups", m.closed + (m.open ? " (+" + m.open + " open)" : "")], ["Win rate", m.winPct + "%"], ["Average win", K.usd(m.avgWin)], ["Average loss", K.usd(m.avgLoss)], ["Expectancy / trade", K.usd(m.expectancy)], ["Average R", m.avgR.toFixed(2)], ["Max drawdown", K.usd(m.maxDD)], ["Avg time in trade", m.closed ? K.dur(m.avgMs) : "--"]];
+      var tiles = [["Setups", m.closed + (m.open ? " (+" + m.open + " open)" : "")], ["Win rate", m.winPct + "%"], ["Average win", K.usd(m.avgWin)], ["Average loss", K.usd(m.avgLoss)], ["Expectancy / trade", K.usd(m.expectancy)], ["Average R (before costs)", m.avgR.toFixed(2)], ["Max drawdown", K.usd(m.maxDD)], ["Profit factor", m.profitFactor == null ? "--" : m.profitFactor.toFixed(2)], ["Avg time in trade", m.closed ? K.dur(m.avgMs) : "--"]];
       var tsig = JSON.stringify(tiles);
       if (tsig !== r.foot.tiles) { r.foot.tiles = tsig; K.clear(r.btTiles); tiles.forEach(function (t) { add(r.btTiles, add(h("div", "fl-tile"), h("div", "k", t[0]), h("div", "v mono", t[1]))); }); }
-      r.btSym.set(perfRows(perf.bySymbol)); r.btSes.set(perfRows(perf.bySession)); r.btSet.set(perfRows(perf.bySetup));
+      r.btDir.set(perfRows(perf.byDir)); r.btSym.set(perfRows(perf.bySymbol)); r.btSes.set(perfRows(perf.bySession)); r.btSet.set(perfRows(perf.bySetup));
     }
   }
 
